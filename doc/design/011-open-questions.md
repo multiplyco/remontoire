@@ -17,7 +17,9 @@
   one conversation can span several — which sets two requirements: owner tags on registry entries must outlive their
   session gracefully (the entries stay reachable by id; only the dead session's *delivery* claims lapse), and anything
   owed to a session that will never call again — told-once news, the unread-results eviction shield — needs a
-  liveness notion so it doesn't accumulate as permanent debt.
+  liveness notion so it doesn't accumulate as permanent debt. An entry admitted for a session that has already
+  ended would be such a debt from the start — an eval begun while the session lived and registered after it
+  went — and is admitted with its claim lapsed (2026-11-26).
 
   On that liveness notion, two more measurements (2026-08-04): the client sends **no DELETE** on reconnect — the old
   session is abandoned without the spec's terminating request — so expiry-by-silence (a last-seen stamp per session,
@@ -289,6 +291,10 @@
     what an integer counter is not — in a dense space a typo or a pre-restart handle lands silently in a neighbour,
     in a sparse one it misses and fails loudly. Guessability is irrelevant (the tailnet is the lock). Every footer
     echoes it. MCP task ids are the handle plus the entry id (`ujwkd-12`); entry ids stay integers for `res`.
+    The answer carries the handle as data too, in `structuredContent` under a shape the tool declares
+    (2026-11-30): a host's scripts were taking it out of the sentence with a pattern, and the sentence is a
+    model's to read and free to change. Only the handle is required of an answer, since the list a client holds
+    may be a gateway's and the answer a node's of another version (§15).
   - *Capabilities are recorded at `create-session`* — for the teaching surface only: `(__r/manual)` serves the
     variant matching what the session declared. What a client is *sent* follows each request's own `_meta`: the
     tool list varies with the declaration on the `tools/list` request (which precedes any session), and whether a

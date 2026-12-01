@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- **Gateways.** An instance started with `:gateway? true` is one address for a fleet: other instances attach to it
+  as its nodes, with `:attach "http://host:port"` under a `:name`, by default the hostname, and stay reachable
+  directly as well. On
+  a gateway `create-session` takes a `node`, and a session opened on a node is routed there for its whole life —
+  tool calls, MCP tasks and uploads alike, on either MCP revision. Sessions without a `node` live in the gateway's
+  own JVM, so a gateway with nothing attached behaves as before.
+- In a gateway's sessions, `(__r.gw/nodes)` lists the fleet and `(__r.gw/node "name")` is a task that settles when a
+  node of that name attaches. `(__r.gw/change seen)` is a task that settles with the fleet once it is other than
+  `seen`, an earlier listing: a node attached, went away or was forgotten, or attached again under its name. The
+  gateway's manual and connect-time intro say so; nothing changes on other instances.
+- Nodes redial for as long as they run and report their sessions when they attach and every few seconds
+  after, so a gateway can be restarted, or replaced at the same address, without losing them. A node that goes
+  away keeps its sessions, and calls to them are refused with that reason until it is back.
+- A session's id is one node's for as long as a gateway runs: an id the gateway has seen is never given to a node
+  of another name, and once its node says the session has ended the id is given to nobody. A call that still
+  names it is refused. A task started in it is still reached by its id, on the node of that name, for as long
+  as that node keeps it.
+- What nodes and a gateway say to each other is revision 1 of that wire. A release that changes the revision
+  will say so here, and its nodes and gateways attach only to each other; releases with no such change between
+  them work together, whichever side is the newer.
+- `create-session` also answers as data: the result's `structuredContent` holds the id as `session-id`, and the
+  node as `node` in a fleet, and the tool declares that shape. A program that calls the tool no longer has to
+  find the id in the sentence written for a model.
+- `create-session` refuses a `node` that names another instance than the one asked. An instance that is not a
+  gateway used to ignore the argument and open the session on itself.
+
 Fixes:
 
 - A start that fails because its port is taken no longer leaves a file descriptor open. Each attempt left one, and a

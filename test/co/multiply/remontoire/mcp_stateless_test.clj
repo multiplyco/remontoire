@@ -54,8 +54,7 @@
 (defn- create-session!
   ([] (create-session! true))
   ([tasks?]
-   (let [resp (call! "create-session" {} tasks?)]
-     (second (re-find #"\"session-id\": \"([a-z]{5})\"" (tu/text-of resp))))))
+   (tu/session-of (call! "create-session" {} tasks?))))
 
 
 (defn- listed
@@ -106,6 +105,20 @@
     (is (re-matches #"[a-z]{5}" sid))
     (is (session/live? sid))
     (is (true? (:tasks (session/client sid))) "capabilities recorded at birth")))
+
+
+(deftest a-session-is-answered-as-data-in-the-shape-its-tool-declares
+  (let [schema  (:outputSchema (first (filter #(= "create-session" (:name %)) (listed true))))
+        created (call! "create-session" {})
+        data    (get-in created [:result :structuredContent])]
+    (is (seq (:required schema)))
+    (is (every? #(contains? data (keyword %)) (:required schema)) "what is declared required is there")
+    (is (every? #(contains? (:properties schema) %) (keys data)) "and nothing undeclared")
+    (is (session/live? (:session-id data)) "the id is the session's")
+    (is (not (contains? data :node)) "an instance alone is no node")
+    (is (not (contains? (:result (call! "eval" {:code "1" :session-id (:session-id data)}))
+               :structuredContent))
+      "a tool that declares no shape answers with none")))
 
 
 (deftest calls-without-a-live-session-are-refused-and-mint-nothing

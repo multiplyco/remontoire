@@ -25,6 +25,17 @@
   (reset! @#'session/connections {}))
 
 
+(defn mint-drawing-first
+  "Mint a session with `handle` as its first draw. A redraw uses the ordinary minter."
+  [handle]
+  (let [chars (atom (seq handle))
+        draw  rand-nth]
+    (with-redefs [rand-nth (fn [letters]
+                             (let [[before] (swap-vals! chars next)]
+                               (or (first before) (draw letters))))]
+      (session/mint!))))
+
+
 (defn rpc!
   "Dispatch one message through `mcp/handle-payload` on connection `cid` —
    nil for a request carrying none — then run the response's delivery mark
@@ -52,6 +63,12 @@
 (defn tool-error?
   [resp]
   (get-in resp [:result :isError]))
+
+
+(defn session-of
+  "The session id a `create-session` answered with, as data."
+  [resp]
+  (get-in resp [:result :structuredContent :session-id]))
 
 
 (defn id-of

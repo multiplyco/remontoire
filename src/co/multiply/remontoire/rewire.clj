@@ -57,6 +57,14 @@
   (swap-table! aliases ns #(assoc % sym target)))
 
 
+(defn unalias!
+  "Remove `ns`'s alias `sym` in one atomic step, only while it still names
+   `target`: one pointed elsewhere in the meantime belongs to whoever
+   pointed it."
+  [ns sym target]
+  (swap-table! aliases ns #(cond-> % (identical? target (get % sym)) (dissoc sym))))
+
+
 (defn- repoint!
   "Apply `[sym stale live]` triples to `table` in one atomic step, each only
    while `sym` still maps to `stale` — a mapping changed concurrently, by a

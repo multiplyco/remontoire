@@ -107,8 +107,12 @@
               ;; Per form, not per eval: the eval may be what reloaded the
               ;; host, and the next form must already see the new world.
               ;; Scratch only — a host namespace is its reloader's (§4).
+              ;; So is the fleet's alias, which follows what the JVM is
+              ;; now: a session resumes in a compartment nothing furnishes
+              ;; again, and the JVM may have changed its role since (§15).
               (when (session/scratch? ns-sym)
-                (rewire/rewire! *ns*))
+                (rewire/rewire! *ns*)
+                (session/fleet-alias! *ns*))
               (ensure-aliases! *ns*)
               ;; LineNumbering, not a plain PushbackReader: it attaches :line
               ;; and :column, so a compile error reports a position inside the

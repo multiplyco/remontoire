@@ -1,9 +1,13 @@
 (ns co.multiply.remontoire
   "Public entry point. Inert until `init!`."
   (:require
+    [co.multiply.remontoire.fleet :as fleet]
+    [co.multiply.remontoire.gateway :as gateway]
     [co.multiply.remontoire.http :as http]
     [co.multiply.remontoire.mcp :as mcp]
+    [co.multiply.remontoire.node :as node]
     [co.multiply.remontoire.registry :as registry]
+    [co.multiply.remontoire.session :as session]
     [co.multiply.remontoire.tee :as tee])
   (:import
     [java.net InetAddress InetSocketAddress URI]))
@@ -22,7 +26,19 @@
    ;; The server's self-description, woven into the connect-time intro so
    ;; the environment names itself in its own voice — e.g. "the production
    ;; system behind example.com" (§4). nil stays silent.
-   :describe        nil})
+   :describe        nil
+   ;; An instance among others (§15), neither by default. A gateway is the
+   ;; one address a fleet is reached through; a node attaches to the
+   ;; gateway at `:attach` — its base address, "http://host:port" — and
+   ;; stays reachable directly as well. `:name` is its identity among the
+   ;; fleet, and all the fleet knows it by: whatever attaches under a name
+   ;; is that node, as a var's name stays while its value changes. The
+   ;; machine's hostname unless given, which is a default and no more —
+   ;; give one wherever the hostname is not the identity meant, as for
+   ;; each of several JVMs on one machine.
+   :gateway?        false
+   :attach          nil
+   :name            nil})
 
 
 ;; Its own defonce so that reloading this namespace does not orphan a bound
@@ -50,16 +66,31 @@
          "/mcp" nil nil)))
 
 
+(defn- role-of
+  "What `opts` make of this instance among others (§15): `:gateway`,
+   `:node`, or nil for an instance alone."
+  [{:keys [gateway? attach] :as opts}]
+  (cond
+    (and gateway? attach)
+    (throw (ex-info "An instance is a gateway or attaches to one, not both"
+             (select-keys opts [:gateway? :attach])))
+    gateway? :gateway
+    attach :node))
+
+
 (defn- adopt!
   "Apply `opts` to the host — the registry's capacity, the server's
-   description, the tees at the roots of `*out*` and `*err*` — and return
-   a function that puts back what was there. A bad option throws with
-   nothing changed."
-  [{:keys [capacity] :as opts}]
+   description, the `role` and name it has among a fleet, the tees at the
+   roots of `*out*` and `*err*` — and return a function that puts back
+   what was there. A bad option throws with nothing changed."
+  [role {:keys [capacity] :as opts}]
   (let [capacity-was (registry/capacity)
-        describe-was (:describe (mcp/probe))]
+        describe-was (:describe (mcp/probe))
+        role-was     (fleet/role)
+        name-was     (fleet/node-name)]
     ;; First, because it is the one that refuses a value.
     (registry/capacity! capacity)
+    (fleet/configure! role (:name opts))
     (mcp/configure! (select-keys opts [:describe]))
     ;; Root `*out*` tee for output attribution (§11) — install is part of
     ;; init, so inert-until-init covers the root swap too.
@@ -67,6 +98,7 @@
       (fn []
         (when installed? (tee/uninstall!))
         (mcp/configure! {:describe describe-was})
+        (fleet/configure! role-was name-was)
         (registry/capacity! capacity-was)))))
 
 
@@ -80,6 +112,78 @@
      :opts   (-> opts (dissoc :allowed-origins) (assoc :port (InetSocketAddress/.getPort address)))}))
 
 
+;; The run of an instance alone that this JVM is in, as the flag its claim
+;; reads: false while it lasts, true for good once it has ended. nil when
+;; the JVM is in none.
+(defonce ^:private alone (atom nil))
+
+
+(defn- stand-alone!
+  "Be an instance alone (§15) until `stand-down!`, and return what the
+   transport is to be started with, `{:fleet hooks}`: the claim of the run
+   that starts here. It gives out any handle while the run lasts, and
+   makes no session once it has ended — asked and taken in one step with
+   the ending, so nothing is opened on it after `stop!` has returned. What
+   answers for the JVM's sessions by then, a gateway perhaps with routes
+   of its own, was not asked."
+  []
+  (let [ended? (atom false)
+        hooks  {:claim (fn [handle take!]
+                         (locking ended?
+                           (when @ended?
+                             (throw (ex-info (str "The endpoint this request was sent to has stopped. "
+                                               "Nothing was opened.")
+                                      {:handle handle})))
+                           (take!)
+                           true))}]
+    (reset! alone ended?)
+    (session/fleet-hooks! hooks)
+    {:fleet hooks}))
+
+
+(defn- stand-down!
+  "End the run of an instance alone. Safe when there is none."
+  []
+  (session/fleet-hooks! nil)
+  (when-let [ended? (first (reset-vals! alone nil))]
+    (locking ended?
+      (reset! ended? true)))
+  nil)
+
+
+(defn- enlist!
+  "Take up `role` (§15), and return what the transport is to be started
+   with. Before the port opens: a server carries what its instance is —
+   the claim its sessions are made on, and for a gateway the router and
+   the door for nodes of the run it was started for — from the moment
+   it is made, so that no request is served as anything else, whenever it
+   arrived."
+  [role opts]
+  (case role
+    :gateway (gateway/start!)
+    :node (node/start! opts)
+    nil (stand-alone!)))
+
+
+(defn- delist!
+  "Give up `role`. Safe when it was never taken up."
+  [role]
+  (case role
+    :gateway (gateway/stop!)
+    :node (node/stop!)
+    nil (stand-down!)))
+
+
+(defn- close!
+  "Close `server`'s port, as an instance of `role`. A gateway's run ends
+   first (`gateway/end!`): closing its port lets every node go, which
+   is the gateway stopping, and no change to its fleet for anyone waiting
+   on one."
+  [role server]
+  (when (= :gateway role) (gateway/end!))
+  (http/stop! server))
+
+
 (defn init!
   "Start the MCP endpoint. Idempotent: a second call returns the running one
    rather than binding another. `:port 0` takes any free port, and the
@@ -90,24 +194,37 @@
    (locking running
      (-> (or @running
            (let [opts   (merge defaults opts)
+                 role   (role-of opts)
+                 opts   (cond-> opts role (update :name #(or % (fleet/default-name))))
                  ;; Before the port opens, so no request ever sees the
                  ;; default when an override was given.
-                 undo!  (adopt! opts)
+                 undo!  (adopt! role opts)
                  ;; Nothing runs when this fails, so `stop!` has nothing to
                  ;; undo: what was adopted goes back here.
-                 server (try (http/start! opts)
+                 server (try (http/start! opts (enlist! role opts))
                           (catch Throwable t
+                            (delist! role)
                             (undo!)
                             (throw t)))
                  ;; The same goes for a failure once it answers, which must
-                 ;; not leave an endpoint that `stop!` knows nothing of.
-                 info   (try (endpoint server opts)
+                 ;; not leave an endpoint that `stop!` knows nothing of. A
+                 ;; node dials only now: what the gateway sends it is
+                 ;; served like anything that arrives at its own port.
+                 info   (try (let [info (endpoint server opts)]
+                               (when (= :node role) (node/attach!))
+                               info)
                           (catch Throwable t
-                            (http/stop! server)
+                            (close! role server)
+                            (delist! role)
                             (undo!)
                             (throw t)))]
              (reset! running info)
-             (announce "remontoire listening on" (:url info))
+             (announce "remontoire listening on"
+               (str (:url info)
+                 (case role
+                   :gateway (str " — a gateway, as " (pr-str (:name opts)))
+                   :node (str " — a node of " (:attach opts) " as " (pr-str (:name opts)))
+                   nil)))
              info))
        (dissoc :server)))))
 
@@ -117,7 +234,11 @@
   []
   (locking running
     (when-let [{:keys [server url]} @running]
-      (http/stop! server)
+      ;; The port, before the role is given up: nothing new arrives for
+      ;; it.
+      (close! (fleet/role) server)
+      (delist! (fleet/role))
+      (fleet/configure! nil nil)
       (tee/uninstall!)
       (reset! running nil)
       (announce "remontoire stopped" url)

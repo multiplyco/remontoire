@@ -97,6 +97,15 @@
   (is (= [:decls] (session/fetched-tools "from-before-a-restart"))))
 
 
+(deftest silent-connections-are-forgotten-when-another-is-adopted
+  ;; An instance reached only through a gateway is never asked for a fresh
+  ;; id (§15): the ids it sees are the gateway's, adopted as they arrive.
+  (session/connected! "old")
+  (swap! @#'session/connections assoc-in ["old" :last-seen] 0)
+  (session/connected! "new")
+  (is (= #{"new"} (set (keys @@#'session/connections)))))
+
+
 (deftest silent-connections-are-forgotten-when-another-opens
   (let [old (session/connect!)]
     (session/fetched-tools! old [:decls])
@@ -143,21 +152,11 @@
     (is (zero? (session/live-count)))))
 
 
-(defn- mint-drawing-first
-  [handle]
-  (let [chars (atom (seq handle))
-        draw  rand-nth]
-    (with-redefs [rand-nth (fn [letters]
-                             (let [[before] (swap-vals! chars next)]
-                               (or (first before) (draw letters))))]
-      (session/mint!))))
-
-
 (deftest a-handle-names-one-session-for-the-life-of-the-jvm
   (let [old (session/mint!)]
     (is (true? (session/drop! old)) "ended by the call that found it")
     (is (false? (session/drop! old)) "and by no call after that")
-    (let [fresh (mint-drawing-first old)]
+    (let [fresh (tu/mint-drawing-first old)]
       (is (not= old fresh))
       (is (not (session/live? old)))
       (session/current-ns! old 'clojure.string)

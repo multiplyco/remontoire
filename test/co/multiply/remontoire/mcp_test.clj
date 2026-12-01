@@ -33,9 +33,8 @@
 (defn- create-session!
   "A session created over connection `cid`, as a legacy client does it."
   [cid]
-  (second (re-find #"\"session-id\": \"([a-z]+)\""
-            (tu/text-of (tu/rpc! cid {:jsonrpc "2.0" :id 1 :method "tools/call"
-                                      :params  {:name "create-session" :arguments {}}})))))
+  (tu/session-of (tu/rpc! cid {:jsonrpc "2.0" :id 1 :method "tools/call"
+                               :params  {:name "create-session" :arguments {}}})))
 
 
 (deftest initialize-teaches-and-remembers-the-client
@@ -56,6 +55,17 @@
     (is (session/live? sid) "no connection is needed to create one")
     (is (str/includes? (tu/text-of (tu/call! sid "eval" {:code "1"})) (str "session " sid))
       "the footer echoes the handle")))
+
+
+(deftest a-session-asked-for-on-a-node-is-not-opened-by-an-instance-alone
+  ;; `node` is a gateway's to carry out. An instance that is none has
+  ;; nowhere to send it, and a session opened here is on the wrong machine.
+  (let [ask #(tu/rpc! nil {:jsonrpc "2.0" :id 1 :method "tools/call"
+                           :params  {:name "create-session" :arguments %}})]
+    (is (tu/tool-error? (ask {:node "elsewhere"})))
+    (is (zero? (session/live-count)) "nothing was opened")
+    (doseq [unnamed [{} {:node nil}]]
+      (is (session/live? (tu/session-of (ask unnamed))) "naming none is asking for one here"))))
 
 
 (deftest calls-without-a-live-session-are-refused-and-mint-nothing
