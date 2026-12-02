@@ -714,6 +714,15 @@
       "Nothing was opened: leave `node` out for a session here.")))
 
 
+(def ^:private session-life
+  "What a model has to know of how a session ends. `create-session` says
+   it where it is declared and again in its answer: a client may show the
+   answer's data in place of its sentence, and the declaration is what
+   every client reads."
+  (str "It expires after a day of silence and does not survive a restart of the JVM it lives "
+    "in; when an id is refused, create a new session."))
+
+
 (defn- create-session-handler
   "Mint a handle and record what the client said about itself — the first
    call, so the session knows its client's capabilities from birth; they
@@ -726,7 +735,9 @@
    one on the wrong machine.
 
    The id is also answered as data (`:structured`), for a caller that is a
-   program: the sentence around it is written for a model, and changes."
+   program: the sentence around it is written for a model, and changes.
+   A client may hand its model the data alone, so the sentence says
+   nothing a model needs that the data or the declaration does not."
   [{asked :node} {:keys [client fleet]}]
   (let [fleet (or fleet (session/fleet))
         node  (:name fleet)]
@@ -742,8 +753,7 @@
         {:text       (str "Session " sid (some->> node pr-str (str " on node "))
                        " — pass \"session-id\": \"" sid "\" to every other remontoire tool.\n"
                        "It holds this conversation's scratch namespace, current namespace and unread "
-                       "results. It expires after a day of silence and does not survive a server "
-                       "restart; when an id is refused, create a new session.")
+                       "results. " session-life)
          :structured (cond-> {:session-id sid} node (assoc :node node))}))))
 
 
@@ -751,7 +761,8 @@
   {:name         "create-session"
    :description  (str "Start a Remontoire session and return its id. Call this first: every "
                    "other tool requires the id as `session-id`. A session holds this "
-                   "conversation's scratch namespace, current namespace and unread results.")
+                   "conversation's scratch namespace, current namespace and unread results. "
+                   session-life)
    :inputSchema  {:type "object" :properties {}}
    ;; Only what every answer has is required, and nothing is closed: the
    ;; list a client holds is a gateway's, and the answer may be a node's

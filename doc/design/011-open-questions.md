@@ -294,7 +294,10 @@
     The answer carries the handle as data too, in `structuredContent` under a shape the tool declares
     (2026-11-30): a host's scripts were taking it out of the sentence with a pattern, and the sentence is a
     model's to read and free to change. Only the handle is required of an answer, since the list a client holds
-    may be a gateway's and the answer a node's of another version (§15).
+    may be a gateway's and the answer a node's of another version (§15). A client may hand its model the data
+    and not the sentence (2026-12-01: Claude Code does, and other harnesses are said to), so the sentence
+    carries nothing a model needs that the data or the tool's description does not: how a session ends is said
+    in both.
   - *Capabilities are recorded at `create-session`* — for the teaching surface only: `(__r/manual)` serves the
     variant matching what the session declared. What a client is *sent* follows each request's own `_meta`: the
     tool list varies with the declaration on the `tools/list` request (which precedes any session), and whether a

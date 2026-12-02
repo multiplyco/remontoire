@@ -527,7 +527,9 @@ says nothing to its gateway.
   the logbook of 2026-11-30: the gateway had it for gone within 18 s of the sleep being asked for, it attached
   again by itself on waking, and a session from before the sleep answered with what was defined in it. The
   gateway was restarted under the client as well, and a node's session answered through the new one five
-  seconds later with the client not having reconnected. That fleet never had more than one node attached.
+  seconds later with the client not having reconnected. The same host ran it again on 2026-12-01, with an
+  upload, an eval followed as a task and the refusals of a `node` that cannot be served over the overlay as
+  well, and found no defect. That fleet never had more than one node attached.
   A network that loses packets at random has not been tried, nor a suspend of hours.
 - For its first ten seconds a restarted gateway cannot tell a node's session it has not been told of yet from a
   session that lived in its predecessor's own JVM, which no node will ever report. Telling them apart would

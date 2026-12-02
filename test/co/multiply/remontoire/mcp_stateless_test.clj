@@ -121,6 +121,17 @@
       "a tool that declares no shape answers with none")))
 
 
+(deftest how-a-session-ends-is-declared-and-not-only-answered
+  ;; A client may hand its model the answer's data and not its sentence,
+  ;; so what the sentence says of a session's end is in the declaration,
+  ;; which every client reads.
+  (let [life     @#'mcp/session-life
+        declared (:description (first (filter #(= "create-session" (:name %)) (listed true))))
+        answered (get-in (call! "create-session" {}) [:result :content 0 :text])]
+    (is (str/includes? declared life))
+    (is (str/includes? answered life))))
+
+
 (deftest calls-without-a-live-session-are-refused-and-mint-nothing
   (is (tu/tool-error? (call! "eval" {:code "1"})))
   (is (tu/tool-error? (call! "eval" {:code "1" :session-id "zzz"})))

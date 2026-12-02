@@ -24,7 +24,8 @@
   them work together, whichever side is the newer.
 - `create-session` also answers as data: the result's `structuredContent` holds the id as `session-id`, and the
   node as `node` in a fleet, and the tool declares that shape. A program that calls the tool no longer has to
-  find the id in the sentence written for a model.
+  find the id in the sentence written for a model. Some clients show their model the data and not the
+  sentence, so the tool's description now says how a session ends as well.
 - `create-session` refuses a `node` that names another instance than the one asked. An instance that is not a
   gateway used to ignore the argument and open the session on itself.
 
