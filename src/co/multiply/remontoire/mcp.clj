@@ -17,7 +17,7 @@
 
 
 (def ^:private server-info
-  {:name "Remontoire" :version "0.10.0"})
+  {:name "Remontoire" :version "0.11.0"})
 
 
 (def ^:private await-ms

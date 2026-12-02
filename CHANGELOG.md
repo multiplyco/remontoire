@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 - 2026-12-02
+
+What a client or a host will see differently:
 
 - **Gateways.** An instance started with `:gateway? true` is one address for a fleet: other instances attach to it
   as its nodes, with `:attach "http://host:port"` under a `:name`, by default the hostname, and stay reachable

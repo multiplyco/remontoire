@@ -2,7 +2,7 @@
 
 Design sketch, 2026-11-23, recorded from the design conversation and the spike that ran beside it; built the same
 day as `gateway.clj` and `node.clj` (then `follower.clj`), and tried between JVMs on one machine and then between two machines (see
-the logbook). "As built" below says where the build settled what the sketch left open. Unreleased.
+the logbook). "As built" below says where the build settled what the sketch left open. Released in 0.11.0.
 
 ## The gap
 
