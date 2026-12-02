@@ -186,9 +186,32 @@
 
 (defn init!
   "Start the MCP endpoint. Idempotent: a second call returns the running one
-   rather than binding another. `:port 0` takes any free port, and the
-   `:url` and `:opts` returned name the one it got. A start that fails — a
-   bad option, the port taken — throws and leaves the host as it was."
+   rather than binding another, whatever options it is given; `stop!`
+   first to change them. A start that fails — a bad option, the port
+   taken — throws and leaves the host as it was.
+
+   Accepts:
+   opts — optional map:
+     :port            Long, default 7888. 0 takes any free port.
+     :bind            String, the interface to bind. Default \"127.0.0.1\".
+     :allowed-origins Set of browser `Origin` values accepted. Default
+                      #{}, which refuses every browser.
+     :capacity        Long, settled and delivered registry entries
+                      retained. Default 20.
+     :describe        String, the server's self-description, for the
+                      connect-time intro. Default nil.
+     :gateway?        Boolean, be the one address a fleet is reached
+                      through. Default false.
+     :attach          String, a gateway's base address,
+                      \"http://host:port\", to attach to as a node of its
+                      fleet. Not together with `:gateway?`.
+     :name            String, this instance's identity among a fleet.
+                      Default the hostname. Read only with `:gateway?`
+                      or `:attach`.
+
+   Output shape:
+   {:url  String  ; where the endpoint answers
+    :opts Map}    ; the options in effect, `:port` the one it got"
   ([] (init! {}))
   ([opts]
    (locking running
@@ -260,6 +283,7 @@
 
 
 (defn status
+  "The running endpoint as `init!` returned it, nil when there is none."
   []
   (some-> @running (dissoc :server)))
 

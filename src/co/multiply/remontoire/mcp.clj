@@ -943,7 +943,7 @@
     (when (fleet/gateway?)
       (str " This server is also a gateway to other machines running Remontoire: "
         "create-session takes a `node` to open the session on one of them, and "
-        "`(__r.gw/nodes)` lists those attached."))))
+        "`(__r.gw/nodes)`, evaluated in a session here, lists them."))))
 
 
 (defn- content

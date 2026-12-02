@@ -125,10 +125,10 @@ has the recipe for each.
 One JVM, one system: the registry is shared across every connected session — `(__r/evals)` lists everything, `:by`
 tags what other sessions minted, and `(__r/res id)` reaches it all, which is how sessions hand work to each other.
 Etiquette: read each other's settled work; leave a stranger's running entries to their owner. Your own session holds
-your current namespace and your delivery claims, and expires after 24 h of silence; `sessions` (the roster),
-`introduce!` (your line on it) and `release!` (the punctuation that marks a leg of work absorbed) are each a docstring
-away. A result you have read is absorbed already, so `release!` earns its call on results you never read and running
-work you are walking away from.
+your current namespace and your delivery claims. It expires after 24 h of silence and ends with its JVM: when its
+id is refused, call `create-session` for another. `sessions` (the roster), `introduce!` (your line on it) and
+`release!` (the punctuation that marks a leg of work absorbed) are each a docstring away. A result you have read is
+absorbed already, so `release!` earns its call on results you never read and running work you are walking away from.
 
 Your scratch namespace is yours to `def` and `require` in freely — a namespace of your own, so nothing you mint collides
 with another tenant's. Its Quiescent wiring means one dialect everywhere: an idiom copies verbatim between the Quiescent

@@ -90,6 +90,15 @@ across the JVM. One session can hand another an id to inspect or build on, witho
 or rerunning the operation. A session roster, descriptions of what each session is doing, and ownership labels on
 evals help agents coordinate. This is attribution within a trusted system, not access isolation.
 
+### Reach a fleet through one address
+
+A client reads its MCP entries when it starts, so development machines that are added, restarted and put to sleep
+would each cost a reconfiguration and a reconnect. One instance can act as a gateway instead: the client holds a
+single entry, the other machines attach to the gateway as named nodes, and the agent opens each session on the node
+it wants. It can list the fleet, wait for a machine it has just started to attach, and carry on in a session that
+was there before a machine slept. Every machine stays reachable directly as well. See
+[Many machines, one address](#many-machines-one-address).
+
 ### Learn the tools from the connected server
 
 The connection greets the agent with a short introduction and one instruction: run `(__r/manual)` before the first
@@ -119,7 +128,8 @@ A few MCP tools, and a library of ordinary Clojure functions called through `eva
 - **`cancel`** — cancel ids, cooperatively, and report where each stands.
 - **`create-session`** — called first, and its id passed to every other tool. The session belongs to the
   conversation rather than the connection, so it survives a reconnect; it expires after a day of silence. A script
-  finds the id in the result's `structuredContent`, as `session-id`; the text around it is written for a model.
+  finds the id in the result's `structuredContent`, as `session-id`, with the node as `node` in a fleet; the text
+  around it is written for a model.
 
 `await` and `cancel` are offered only to clients without MCP task support; with it, the client's own task handling
 waits and stops. The tools are the same for a client on the stateless 2026-07-28 MCP revision and for one that opens
@@ -160,8 +170,8 @@ endpoint is a deliberate act, from your REPL or from wherever your system wires 
 ;; remontoire listening on http://127.0.0.1:7888/mcp
 ```
 
-`init!` is idempotent — a second call returns the running endpoint rather than binding another. Options, with their
-defaults:
+`init!` is idempotent — a second call returns the running endpoint rather than binding another, whatever options it
+is given; `stop!` first to change them. Options, with their defaults:
 
 | Option             | Default       | Meaning                                                                                           |
 |--------------------|---------------|---------------------------------------------------------------------------------------------------|
@@ -244,33 +254,48 @@ removes that: the client holds one entry, and machines come and go behind it.
 (remontoire/init! {:attach "http://<gateway address>:7888" :name "build-box"})
 ```
 
-Each of the others is a node of the gateway's fleet. A node attaches to the gateway and keeps attaching: it redials
-for as long as it runs, so a gateway can be restarted and the fleet reassembles in about a second. It also keeps its
-own endpoint, exactly as without `:attach`, so the machine stays reachable directly when the gateway is the thing
-that is down. Every connection between the two is made by the node, so a network that lets nodes call the gateway's
-port, and nothing the other way, is enough.
+An instance is one JVM that has called `init!`; a node is an instance attached to a gateway, known there by its
+name; and a machine can run several of either. Each of the others above is a node of the gateway's fleet. A node
+attaches to the gateway and keeps attaching: it redials for as long as it runs, so a gateway can be restarted and
+the fleet reassembles in about a second. It also keeps its own endpoint, exactly as without `:attach`, so the
+machine stays reachable directly when the gateway is the thing that is down, and a session opened through the
+gateway answers there under the same id. Like any instance a node binds loopback unless given a `:bind`, so
+reaching it directly from another machine takes one. Every connection between the two is made by the node, so a
+network that lets nodes call the gateway's port, and nothing the other way, is enough.
+
+A client's one entry is the gateway's `/mcp`, as for any endpoint. `:attach` takes the gateway's base address,
+without `/mcp`. `init!` on a node does not wait for the gateway: it returns, and the node prints when it attaches,
+when it loses its gateway, and once why it could not attach — the gateway does not answer, or refused it — while it
+goes on trying every second. Several instances on one machine need a `:port` each, or `:port 0`, as well as a
+name each. An instance is a gateway or a node, and `init!` refuses both options together.
 
 For the agent, a gateway is an ordinary Remontoire with one addition. `create-session` takes a `node`, and a session
 opened on a node lives there: its evals, tasks, scratch namespace and uploads are that machine's. Without `node` the
 session is in the gateway's own JVM. In a session on the gateway, `(__r.gw/nodes)` lists the fleet and
-`(__r.gw/node "build-box")` waits for a machine to attach, which is how an agent starts a machine and then uses its
-REPL. `(__r.gw/change seen)` waits for the fleet to be other than the one last listed. The gateway's manual says all
-this; a node's and a lone instance's manuals do not mention it.
+`(__r.gw/node "build-box")` waits for a node of that name to attach, which is how an agent starts a machine and
+then uses its REPL. `(__r.gw/change seen)` waits until the fleet differs from the listing it is given. The gateway's
+manual says all this; a node's and a lone instance's manuals do not mention it.
 
 - **A name is a node's identity**, and all the fleet knows it by. It is to the machine behind it what a var's name
   is to its value: the name stays put and is what everyone refers to, and what it points at can change. A JVM
   restarts, a machine is replaced by another, and whatever attaches under the name is that node. The hostname is
   only the default. Give a name wherever the hostname is not the identity you mean: several JVMs on one machine
   need one each, and so do machines whose hostnames are generated. Names are unique among the fleet, and one in
-  use is refused to a second claimant for as long as its holder answers.
+  use is refused to a second claimant for as long as its holder answers. A machine that gives no hostname gets a
+  name made up for the run, `unnamed-` and five letters, which is new at every start.
 - **A machine that goes away** — asleep, restarting, off the network — keeps its sessions, and calls to them are
-  refused with that reason until it is back. If its JVM restarted, the refusal says a new session is needed.
+  refused with that reason until it is back. If its JVM restarted, the refusal says a new session is needed. One
+  that vanishes without a word is taken for gone within about twenty seconds, and a call made to it in that time
+  waits until it is. A call in flight when its node is lost is answered by the gateway, which says that what became
+  of the work is not known. `create-session` for a node that is not attached is refused, naming those that are.
 - **Being attached is not use.** What a node and its gateway say to keep each other informed touches no
-  session, so a host that puts a machine to sleep by when its sessions were last used is not kept awake by the
-  gateway. A call through the gateway is use, as one made directly is.
+  session. A setup that puts a machine to sleep once its sessions have gone unused for a while is therefore not
+  kept awake by the gateway. A call through the gateway is use, as one made directly is.
 - **The gateway persists nothing.** What it routes by is reported by nodes when they attach and every few
   seconds after. Which ids it has given out, and which it has retired, it keeps in memory for as long as it runs:
-  a gateway started again begins without them.
+  a gateway started again begins without them. Sessions on nodes outlast a gateway's restart, and a client need
+  not reconnect to go on using them; sessions in the gateway's own JVM end with it. In its first seconds a
+  gateway refuses a session it has not been told of yet as not known yet, and says to try again.
 - **Versions** need not match across the fleet, and `(__r.gw/nodes)` shows each node's. The tool list a client sees
   is the gateway's. What nodes and a gateway say to each other has a revision of its own, and the two attach
   only when theirs is the same. The changelog names every release that changes it, and releases with no such
@@ -319,9 +344,13 @@ The defaults are built for the presumed case — a local dev JVM, a client on th
   `/upload`. That is no more than `eval` already allows them.
 - **A gateway's port reaches every machine attached to it**, and attaching is as unauthenticated as everything else:
   whoever can reach a gateway can evaluate on its nodes, and can attach under the name of a machine that is away
-  and be sent what was meant for it. Put a gateway only on a network where every node's own endpoint would be
-  acceptable to expose. That includes to each other: nodes reach the gateway, and so each other's REPLs through
-  it, whatever the network allows between them directly.
+  and be sent what was meant for it. A node bound to loopback is no exception: by attaching, it lets everyone who
+  reaches the gateway evaluate in it. Put a gateway only on a network where every node's own endpoint would be
+  acceptable to expose. Nodes are exposed to each other as well: each reaches the gateway, and through it the
+  others' REPLs, even where the network lets no node reach another directly. A browser's call through a gateway
+  has to pass the gateway's `:allowed-origins` and then the node's own.
+- **A node evaluates what its gateway sends.** Whatever answers at the `:attach` address can evaluate in the node.
+  Name an address only on a network where nothing else can answer there.
 - **A gateway evaluates too.** A session opened without a `node` runs in the gateway's own JVM, with that process's
   privileges. A gateway that exists only to route is best given a JVM of its own, with nothing in it worth reaching.
 
@@ -340,5 +369,5 @@ in-process it marks no session and simply prints the prose and returns the API o
 
 Every decision in this library was settled empirically against a live connection and recorded with its evidence in
 [doc/design/](doc/design/): binding and origin policy in §4, retention in §5, the eval model in §9, sessions and output
-attribution in §11. When behavior surprises you, the design doc says why it is the way it is. Working on Remontoire
-itself is covered in [CONTRIBUTING.md](CONTRIBUTING.md).
+attribution in §11, gateways in §15. When behavior surprises you, the design doc says why it is the way it is.
+Working on Remontoire itself is covered in [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -29,6 +29,15 @@
     (ServerSocket/.getLocalPort free)))
 
 
+(deftest two-instances-given-no-name-do-not-draw-the-same-one
+  ;; The fallback of `fleet/default-name`, for a machine that gives no
+  ;; hostname: a shared word would have the second refused its attach for
+  ;; as long as the first answered.
+  (let [drawn (repeatedly 50 @#'fleet/made-up-name)]
+    (is (every? string? drawn))
+    (is (< 45 (count (set drawn))) "drawn apart, not one word for all")))
+
+
 (deftest a-start-that-fails-leaves-the-host-as-it-was
   (remontoire/init! {:port 0 :capacity 9 :describe "the first"})
   (remontoire/stop!)

@@ -30,16 +30,25 @@
 (defonce ^:private state (atom {}))
 
 
+(defn- made-up-name
+  "A name for an instance whose machine gives none: one no other instance
+   draws, so two of them do not contend for a name neither chose. It says
+   that it was not given, and lasts for the run."
+  []
+  (apply str "unnamed-" (repeatedly 5 #(rand-nth "bcdfghjkmnpqrstvwxz"))))
+
+
 (defn default-name
   "The machine's hostname, which is what tells one development machine
-   from another; `node` when the machine will not say. A default for
-   want of a better one: the name is the instance's whole identity among
-   the fleet, and a host that has a better one gives it."
+   from another; a name made up for the run when the machine will not
+   say. A default for want of a better one: the name is the instance's
+   whole identity among the fleet, and a host that has a better one gives
+   it."
   []
   (or (not-empty (System/getenv "HOSTNAME"))
     (try (not-empty (InetAddress/.getHostName (InetAddress/getLocalHost)))
       (catch Exception _ nil))
-    "node"))
+    (made-up-name)))
 
 
 (defn configure!

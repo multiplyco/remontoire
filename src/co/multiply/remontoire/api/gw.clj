@@ -8,13 +8,14 @@
 
 (defn nodes
   "The fleet: this gateway first, then attached nodes, then nodes that
-   went away with sessions still routed to them.
+   went away with sessions still routed to them. A node away for as long
+   as a session survives silence, a day, is forgotten with its sessions.
 
    Output shape:
    [{:name       String
      :attached   Boolean
      :gateway    true    ; present only on this gateway's row
-     :attachment String  ; an id no other attachment has
+     :attachment String  ; an id of its own each time the name attaches
      :since      Date    ; when it attached
      :heard-s    Long    ; seconds since it was last heard from
      :version    String  ; the Remontoire it runs
@@ -32,7 +33,8 @@
 
    Output shape:
    a task settling with the node's row from `nodes` once it is attached;
-   at once when it already is. It fails when the gateway stops first."
+   at once when it already is. It waits for as long as that takes, and
+   fails when the gateway stops first."
   [name]
   (gateway/await-node name))
 

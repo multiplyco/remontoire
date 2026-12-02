@@ -91,7 +91,10 @@ identity beneath the name, because in a containerised fleet nothing beneath it i
 A name is to what attaches under it as a var's name is to its value: the name is stable and is what everyone
 refers to, and what it points at changes over time — a JVM restarts, a machine is replaced by another under
 another hostname — and is the same node to whoever uses it. The hostname is the default for want of a better
-one. A host that has a better identity gives it, and several JVMs on one machine have to.
+one. A host that has a better identity gives it, and several JVMs on one machine have to. Where a machine gives
+no hostname, the default is a name made up for the run, `unnamed-` and five letters (2026-12-02; it was the word
+`node`, which two such instances would have contended for, the second refused for as long as the first
+answered). Such a name is no identity past the run, and says of itself that one should be given.
 
 - **A claimant challenges the holder.** When a node arrives for a held name, the gateway pings the holder and
   replaces it if it does not answer. Without this, a machine waking from sleep is refused its own name until its stale
