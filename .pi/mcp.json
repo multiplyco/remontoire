@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "remontoire": {
+      "url": "http://127.0.0.1:7888/mcp",
+      "exposure": "direct"
+    }
+  }
+}
