@@ -41,7 +41,7 @@
   ;; Quick beats: a departed node is noticed by a failed write, and
   ;; a node whose time is up is forgotten at the run's next look.
   (with-redefs [gateway/beat-ms 50]
-    (remontoire/init! {:port 0 :gateway? true :name "gw"})
+    (remontoire/init! {:port 0 :gateway true :name "gw"})
     (let [server (:server @@#'remontoire/running)
           port   (InetSocketAddress/.getPort (HttpServer/.getAddress server))]
       (binding [*base* (str "http://127.0.0.1:" port)]
@@ -120,10 +120,10 @@
   "Attach as `name`, reporting `sessions`. Returns the response status
    and, when attached, the `:attachment` it was welcomed as, a queue of
    what the gateway sends — the welcome first, as the answer's head gave
-   it, then the stream's events — and a `:close` that hangs up. `:pong? false` plays a holder
+   it, then the stream's events — and a `:close` that hangs up. `:pong false` plays a holder
    that has stopped answering, and `:wire` a node speaking that
    revision of the wire."
-  [name sessions & {:keys [pong? wire] :or {pong? true wire fleet/wire}}]
+  [name sessions & {:keys [pong wire] :or {pong true wire fleet/wire}}]
   (let [response (HttpClient/.send client
                    (-> (HttpRequest/newBuilder (URI/create (str *base* "/gateway/attach")))
                      (.POST (HttpRequest$BodyPublishers/ofString
@@ -148,7 +148,7 @@
               (doseq [line (line-seq reader)
                       :when (str/starts-with? line "data: ")]
                 (let [event (json/read-str (subs line 6) :key-fn keyword)]
-                  (if (and pong? (= "ping" (:type event)))
+                  (if (and pong (= "ping" (:type event)))
                     (post "/gateway/pong" {:nonce (:nonce event)} {})
                     (LinkedBlockingQueue/.put events event)))))
             (catch Exception _ nil)
@@ -323,7 +323,7 @@
   (let [holder (attach! "n1" [])]
     (next-event holder)
     (is (= 409 (:status (attach! "n1" []))) "the holder answered the ping"))
-  (let [holder   (attach! "n2" [] :pong? false)
+  (let [holder   (attach! "n2" [] :pong false)
         _        (next-event holder)
         claimant (attach! "n2" [])]
     (is (= 200 (:status claimant)))
@@ -547,7 +547,7 @@
 
 
 (deftest a-name-taken-from-a-silent-holder-is-one-change
-  (let [holder (attach! "n1" [] :pong? false)]
+  (let [holder (attach! "n1" [] :pong false)]
     (next-event holder)
     (let [waiting (gateway/await-change (gateway/roster))]
       (is (= 200 (:status (attach! "n1" []))))
@@ -967,7 +967,7 @@
                      #'http/stop!     (fn [server]
                                         (close-port server)
                                         (gone "n1"))}
-      #(is (thrown? clojure.lang.ExceptionInfo (remontoire/init! {:port 0 :gateway? true :name "gw"}))))
+      #(is (thrown? clojure.lang.ExceptionInfo (remontoire/init! {:port 0 :gateway true :name "gw"}))))
     (when-let [waiting (deref made 0 nil)]
       (when (is (true? @(q/await waiting 2000)) "the wait is settled by the start being undone")
         (is (some? (q/get-ex waiting)) "as failed: the fleet did not change, the gateway went")
@@ -1001,10 +1001,10 @@
         placed #(#'gateway/message-target before (fleet-of before) task {})]
     ;; Long past the start, when an unknown handle is this JVM's to answer.
     (swap! (:state before) assoc :started 0)
-    (is (:final? (placed)) "retired on two holders")
+    (is (:final (placed)) "retired on two holders")
     ;; The gateway stops with the request on its way.
     (remontoire/stop!)
-    (is (:final? (placed))
+    (is (:final (placed))
       "and no less retired to a request of that run, which is not left to this JVM and whatever task it keeps")))
 
 
@@ -1164,12 +1164,12 @@
     (try
       (is (= "welcome" (:type (next-event attached))))
       (doseq [stage [:fixed-head :empty-write :open-stream]]
-        (let [stream? (= stage :open-stream)
+        (let [streaming (= stage :open-stream)
               request {:jsonrpc "2.0" :id 7 :method "tools/call"
                        :params  {:name "eval" :arguments {:session-id "bcdfg" :code "42"}}}
               response (future
                          (try
-                           (HttpResponse/.body (post "/mcp" request (if stream? {"Accept" "text/event-stream"} {})))
+                           (HttpResponse/.body (post "/mcp" request (if streaming {"Accept" "text/event-stream"} {})))
                            (catch IOException _ nil)))]
           (try
             ;; The scripted attachment uses the real node's response writer.
@@ -1179,7 +1179,7 @@
               (when envelope
                 (with-redefs [http/serve-tunnelled!
                               (fn [exchange _]
-                                (if stream?
+                                (if streaming
                                   (do (Headers/.set (HttpExchange/.getResponseHeaders exchange)
                                         "Content-Type" "text/event-stream")
                                     (HttpExchange/.sendResponseHeaders exchange 200 0)
@@ -1193,9 +1193,9 @@
             (let [body     (deref response 3000 nil)
                   messages (cond
                              (str/blank? body) []
-                             stream? (keep #(when (str/starts-with? % "data: ")
-                                              (json/read-str (subs % 6) :key-fn keyword))
-                                       (str/split-lines body))
+                             streaming (keep #(when (str/starts-with? % "data: ")
+                                                (json/read-str (subs % 6) :key-fn keyword))
+                                         (str/split-lines body))
                              :else [(json/read-str body :key-fn keyword)])]
               (is (= [[7 true]] (mapv (juxt :id tu/tool-error?) messages))
                 (str "the client gets one refusal after " (name stage))))
@@ -1261,9 +1261,9 @@
           (is (true? (deref held 3000 nil)))
           (meanwhile)
           (deliver go true)
-          (let [served? (deref served 3000 false)]
+          (let [in-time (deref served 3000 false)]
             (future-cancel client)
-            served?))))))
+            in-time))))))
 
 
 (defn- restart!
@@ -1271,7 +1271,7 @@
    where the new one answers."
   [name]
   (remontoire/stop!)
-  (str/replace (:url (remontoire/init! {:port 0 :gateway? true :name name})) "/mcp" ""))
+  (str/replace (:url (remontoire/init! {:port 0 :gateway true :name name})) "/mcp" ""))
 
 
 (deftest a-local-session-already-live-at-gateway-start-keeps-its-reservation
@@ -1506,7 +1506,7 @@
   (let [before (run)
         base   (restart! "gw")
         ;; On the gateway that came after, and one that would lose a challenge.
-        holder (binding [*base* base] (attach! "n1" [] :pong? false))
+        holder (binding [*base* base] (attach! "n1" [] :pong false))
         _      (is (= "welcome" (:type (next-event holder))))
         attach (fn [name]
                  (let [status (promise)]

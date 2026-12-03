@@ -17,7 +17,7 @@
 
 
 (def ^:private server-info
-  {:name "Remontoire" :version "0.11.0"})
+  {:name "Remontoire" :version "0.11.1"})
 
 
 (def ^:private await-ms
@@ -58,7 +58,7 @@
   (let [requests (into {}
                    ;; One record per id. An id a batch uses twice gets one
                    ;; that says so: it names no single request.
-                   (map (fn [[id n]] [id (atom (if (< 1 n) {:shared? true} {}))]))
+                   (map (fn [[id n]] [id (atom (if (< 1 n) {:shared true} {}))]))
                    (frequencies
                      (sequence (comp (filter map?) (keep :id))
                        (if (sequential? payload) payload [payload]))))]
@@ -131,12 +131,12 @@
    handle has left that work with nobody to follow it."
   [task ms request]
   (let [cancel #(q/cancel task)]
-    (when (:stop? (swap! request assoc :cancel cancel))
+    (when (:stop (swap! request assoc :cancel cancel))
       (cancel))
     (try
       @(q/await task ms)
       (finally
-        (when-not (:stream? @request)
+        (when-not (:stream @request)
           (swap! request dissoc :cancel))))))
 
 
@@ -144,8 +144,8 @@
   "Cancel what `request` waits on — now, or as its wait begins — and record
    that its response has no reader. Once only."
   [request]
-  (let [[before] (swap-vals! request assoc :stop? true :unread? true)]
-    (when-let [cancel (and (not (:stop? before)) (:cancel before))]
+  (let [[before] (swap-vals! request assoc :stop true :unread true)]
+    (when-let [cancel (and (not (:stop before)) (:cancel before))]
       (cancel))))
 
 
@@ -158,10 +158,10 @@
   [{:keys [connection]} id]
   (when connection
     (let [requests (get @in-flight [connection id])]
-      (if (and (= 1 (count requests)) (not (:shared? @(first requests))))
+      (if (and (= 1 (count requests)) (not (:shared @(first requests))))
         (stop-request! (first requests))
         (doseq [request requests]
-          (swap! request assoc :unread? true))))))
+          (swap! request assoc :unread true))))))
 
 
 (defn on-stream-close
@@ -174,7 +174,7 @@
    stop (§5)."
   [ctx id]
   (when-let [request (get-in ctx [::requests id])]
-    (swap! request assoc :stream? true)
+    (swap! request assoc :stream true)
     #(stop-request! request)))
 
 
@@ -186,8 +186,8 @@
         mark!   (::delivered (meta response))]
     (cond
       (nil? mark!) response
-      (:unread? @request) (vary-meta response dissoc ::delivered)
-      :else (vary-meta response assoc ::delivered #(when-not (:unread? @request) (mark!))))))
+      (:unread @request) (vary-meta response dissoc ::delivered)
+      :else (vary-meta response assoc ::delivered #(when-not (:unread @request) (mark!))))))
 
 
 (def ^:private value-length 128)
@@ -206,7 +206,7 @@
 
 
 (defn- elision
-  "What `render-value`'s caps hid of `x`: `[elided exact?]`, nil when
+  "What `render-value`'s caps hid of `x`: `[elided exact]`, nil when
    nothing was cut. Mirrors the printer's own walk one step behind it —
    counted collections answer exactly and for free, an uncounted seq is
    probed one cell past the cap, a collection below `*print-level*` is
@@ -365,7 +365,7 @@
           {:text   (str (exception/render
                           (exception/profile (q/get-ex task) @baseline))
                      "\n" out (line {}))
-           :error? true}
+           :failed true}
 
           :done
           ;; Settled non-exceptionally ⇒ evaluate returned ⇒ details was
@@ -439,9 +439,9 @@
    that declares none is the one sign the server gets of a client holding
    a list that does not match its calls. Nothing else gives that away, and
    nothing else is said (§11)."
-  [id waited running?]
+  [id waited running]
   (str "\n;; background not applied — this call declared no task support, so it "
-    (if running?
+    (if running
       (str "waited " waited " ms · pass `await` (ms) to wait longer, or eval (__r/res " id
         ") to pick up the result")
       "was answered inline")))
@@ -455,7 +455,7 @@
    with `tasks/get`, which delivers the response `report` renders. Once
    the task answer is out, the entry is told — the client announces its
    ending, so `;; settled` news never does (§11)."
-  [{:keys [code ns await background]} {:keys [peer display session tasks?] ::keys [request]}]
+  [{:keys [code ns await background]} {:keys [peer display session follows-tasks] ::keys [request]}]
   (let [{:keys [task details baseline bank]} (evaluate/evaluate code ns session)
         admitted {:task         task
                   :details      details
@@ -470,14 +470,14 @@
         ;; let the entry go before then — its session ended, its result
         ;; evicted — and the call's own answer is not a lookup.
         entry    (assoc admitted :id id)
-        wait (cond (and tasks? background) 0
-                   tasks?                  task-grace
-                   :else                   (deadline await await-ms))]
+        wait (cond (and follows-tasks background) 0
+                   follows-tasks                  task-grace
+                   :else                          (deadline await await-ms))]
     ;; Point the transport's progress display at the bank before waiting, so
     ;; heartbeats can show the eval's latest output line while it runs (§4).
     (when display (swap! display assoc :bank bank))
     (await-request task wait request)
-    (if (and tasks? (= :running (registry/status task)))
+    (if (and follows-tasks (= :running (registry/status task)))
       (do
         ;; A task answer carries no text, so the admission's own losses
         ;; wait for the session's next response like anyone else's.
@@ -487,10 +487,10 @@
       ;; Asked before the report is rendered: should the eval settle in
       ;; between, the note errs toward saying how to fetch a result the
       ;; report already shows.
-      (let [running? (= :running (registry/status task))]
+      (let [running (= :running (registry/status task))]
         (cond-> (report entry {:session session :evicted evicted})
-          (and background (not tasks?))
-          (update :text str (background-unapplied id wait running?)))))))
+          (and background (not follows-tasks))
+          (update :text str (background-unapplied id wait running)))))))
 
 
 (defn- entry-statuses
@@ -742,7 +742,7 @@
   (let [fleet (or fleet (session/fleet))
         node  (:name fleet)]
     (if-let [why (elsewhere asked node)]
-      {:text why :error? true}
+      {:text why :failed true}
       (let [sid (session/mint! fleet)]
         (session/client! sid client)
         ;; In a fleet the answer says where the session landed (§15): a
@@ -820,10 +820,10 @@
 (defn- declarations
   "The tool list as a client sees it, handlers stripped: `create-session`,
    then every tool taking `session-id`. A client that follows MCP tasks
-   (`tasks?`) is listed an `eval` without a deadline and nothing else to
-   wait or cancel with (§11)."
-  [tasks?]
-  (let [listed (if tasks?
+   (`follows-tasks`) is listed an `eval` without a deadline and nothing
+   else to wait or cancel with (§11)."
+  [follows-tasks]
+  (let [listed (if follows-tasks
                  [(-> (first (filter #(= "eval" (:name %)) tools))
                     (assoc :description (eval-description eval-async-tasks))
                     (update-in [:inputSchema :properties] dissoc :await)
@@ -947,13 +947,13 @@
 
 
 (defn- content
-  "A handler returns either a string, or `{:text … :error? …}` when it wants to
+  "A handler returns either a string, or `{:text … :failed …}` when it wants to
    report failure in its own words rather than let the exception escape.
    `:structured` is the same answer as data, for a tool that declares what
    it answers with."
   [returned]
-  (let [{:keys [error? structured] :as m} (if (map? returned) returned {:text (str returned)})]
-    (cond-> {:content (text (:text m)) :isError (boolean error?)}
+  (let [{:keys [failed structured] :as m} (if (map? returned) returned {:text (str returned)})]
+    (cond-> {:content (text (:text m)) :isError (boolean failed)}
       structured (assoc :structuredContent structured))))
 
 
@@ -1016,15 +1016,15 @@
 
 
 (defn tool-refusal
-  "The response to `payload` — a request, on the wire `modern?` says — that
+  "The response to `payload` — a request, on the wire `modern` says — that
    a tool call would give when it refuses in its own words: an `isError`
    result for a `tools/call`, a JSON-RPC error for anything else. For a
    caller that answers a request without dispatching it."
-  [{:keys [id method]} modern? message]
+  [{:keys [id method]} modern message]
   (cond-> (if (= "tools/call" method)
             (result id {:content (text message) :isError true})
             (error id -32603 message))
-    modern? complete))
+    modern complete))
 
 
 (defn- call-tool
@@ -1209,7 +1209,7 @@
   "Mark entry `id` delivered once `task` has settled, if it settled
    cancelled."
   [task id]
-  (q/finally task (fn [_ _ cancelled?] (when cancelled? (registry/touch! id))))
+  (q/finally task (fn [_ _ cancelled] (when cancelled (registry/touch! id))))
   nil)
 
 
@@ -1243,11 +1243,11 @@
 
 (defn- answer-modern
   [{:keys [id method params]} ctx]
-  (let [client (declared-client (:_meta params))
+  (let [client        (declared-client (:_meta params))
         ;; Per request, so what the client receives always matches what
         ;; that request said.
-        tasks? (:tasks client)
-        ctx    (assoc ctx :tasks? tasks? :client client)]
+        follows-tasks (:tasks client)
+        ctx           (assoc ctx :follows-tasks follows-tasks :client client)]
     (when (some? id)
       (answered
         (complete
@@ -1264,14 +1264,14 @@
             ;; Varies with this request's declaration, hence private; short,
             ;; because a reloaded tool table has no other way to reach a
             ;; stateless client.
-            "tools/list" (result id {:tools      (declarations tasks?)
+            "tools/list" (result id {:tools      (declarations follows-tasks)
                                      :ttlMs      60000
                                      :cacheScope "private"})
 
             "tools/call" (call-tool id params ctx)
 
             ("tasks/get" "tasks/update" "tasks/cancel")
-            (if tasks?
+            (if follows-tasks
               (task-method id method params)
               (error id -32021 "Missing required client capability"
                 {:requiredCapabilities {:extensions {tasks-extension {}}}}))

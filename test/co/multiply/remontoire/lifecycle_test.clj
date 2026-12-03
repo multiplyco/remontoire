@@ -38,6 +38,15 @@
     (is (< 45 (count (set drawn))) "drawn apart, not one word for all")))
 
 
+(deftest the-gateway-option-as-first-spelled-still-makes-a-gateway
+  ;; 0.11.0 spelled it with a question mark, and hosts written for it do.
+  (try
+    (let [{:keys [opts]} (remontoire/init! {:port 0 :gateway? true :name "gw"})]
+      (is (fleet/gateway?))
+      (is (= {:gateway true} (select-keys opts [:gateway :gateway?])) "reported under the name it has now"))
+    (finally (remontoire/stop!))))
+
+
 (deftest a-start-that-fails-leaves-the-host-as-it-was
   (remontoire/init! {:port 0 :capacity 9 :describe "the first"})
   (remontoire/stop!)
@@ -95,7 +104,7 @@
         (dotimes [_ 3] (refused? {}))
         (when before
           (is (<= (open) before) "nor a descriptor"))
-        (dotimes [_ 3] (refused? {:gateway? true :name "g"}))
+        (dotimes [_ 3] (refused? {:gateway true :name "g"}))
         ;; A node has made what it dials with by the time it asks for
         ;; its port. Asked of each one itself: the JVM's count of
         ;; descriptors moves for reasons that are not a client's.
@@ -147,10 +156,10 @@
         start!  node/start!
         attach! node/attach!]
     ;; Before anything is adopted.
-    (refused {:gateway? true :attach "http://127.0.0.1:9"})
+    (refused {:gateway true :attach "http://127.0.0.1:9"})
     ;; When the port is asked for.
     (with-open [taken (ServerSocket. 0 1 (InetAddress/getByName "127.0.0.1"))]
-      (refused {:gateway? true :port (ServerSocket/.getLocalPort taken)}))
+      (refused {:gateway true :port (ServerSocket/.getLocalPort taken)}))
     ;; When the role has been taken up, before the port is asked for.
     (with-redefs-fn {#'node/start! (fn [opts]
                                      (start! opts)
@@ -164,7 +173,7 @@
 
 
 (deftest a-surviving-scratch-loses-its-gateway-alias-when-the-role-ends
-  (remontoire/init! {:port 0 :gateway? true :name "gw"})
+  (remontoire/init! {:port 0 :gateway true :name "gw"})
   (let [sid     (session/mint!)
         home    (session/scratch-ns-sym sid)
         sub     (session/scratch-sub-ns-sym sid "mine")
@@ -186,7 +195,7 @@
 
 
 (deftest a-resumed-scratch-compartment-loses-its-gateway-alias
-  (remontoire/init! {:port 0 :gateway? true :name "gw"})
+  (remontoire/init! {:port 0 :gateway true :name "gw"})
   (let [sid     (session/mint!)
         sub     (session/scratch-sub-ns-sym sid "work")
         inspect "[(ns-name *ns*) (some-> (get (ns-aliases *ns*) '__r.gw) ns-name)]"
@@ -215,7 +224,7 @@
     (try
       (is (= [sub nil] (value (str "(__r/scratch! \"work\") " inspect))))
       (remontoire/stop!)
-      (remontoire/init! {:port 0 :gateway? true :name "gw"})
+      (remontoire/init! {:port 0 :gateway true :name "gw"})
       (is (= [sub 'co.multiply.remontoire.api.gw] (value inspect)))
       (finally
         (remontoire/stop!)
@@ -223,7 +232,7 @@
 
 
 (deftest gateway-alias-cleanup-preserves-a-concurrent-rebinding
-  (remontoire/init! {:port 0 :gateway? true :name "gw"})
+  (remontoire/init! {:port 0 :gateway true :name "gw"})
   (let [sid         (session/mint!)
         home        (session/scratch-ns-sym sid)
         scratch     (session/furnish-for! sid home)
@@ -273,7 +282,7 @@
       (remontoire/stop!)
       (is (thrown? clojure.lang.ExceptionInfo (session/mint! alone)) "a mint on it fails")
       ;; What the JVM became, which answers for its sessions now.
-      (remontoire/init! {:port 0 :gateway? true :name "g"})
+      (remontoire/init! {:port 0 :gateway true :name "g"})
       (is (thrown? clojure.lang.ExceptionInfo (session/mint! alone)) "whatever the JVM is by then")
       (is (= before (set (session/handles))) "and leaves no session")
       (finally
@@ -315,7 +324,7 @@
         call    (fn [id tool arguments]
                   {:jsonrpc "2.0" :id id :method "tools/call" :params {:name tool :arguments arguments}})
         become  (str "(co.multiply.remontoire/stop!) "
-                  "(co.multiply.remontoire/init! {:port 0 :gateway? true :name \"next\"}) "
+                  "(co.multiply.remontoire/init! {:port 0 :gateway true :name \"next\"}) "
                   ":became")]
     (try
       (with-redefs-fn {#'session/mint! (fn [& args]
@@ -349,7 +358,7 @@
 
 
 (deftest a-batch-that-stops-a-gateway-opens-no-session-after-it
-  (a-batch-that-replaces-its-instance {:gateway? true :name "first"}))
+  (a-batch-that-replaces-its-instance {:gateway true :name "first"}))
 
 
 (deftest any-free-port-is-reported-as-the-port-it-got
@@ -395,12 +404,12 @@
 (deftest a-capacity-set-during-a-start-that-fails-is-kept
   (remontoire/init! {:port 0 :capacity 9})
   (remontoire/stop!)
-  (let [binding? (promise)
+  (let [reached  (promise)
         go       (promise)
         starting (future
-                   (with-redefs-fn {#'http/start! (fn [& _] (deliver binding? true) @go (throw (java.net.BindException. "taken")))}
+                   (with-redefs-fn {#'http/start! (fn [& _] (deliver reached true) @go (throw (java.net.BindException. "taken")))}
                      #(try (remontoire/init! {:port 0 :capacity 1}) (catch java.net.BindException _ :failed))))
-        _        @binding?
+        _        @reached
         setting  (future (remontoire/capacity! 37))]
     (is (= ::waiting (deref setting 200 ::waiting)) "it waits for the start to come out one way or the other")
     (deliver go true)

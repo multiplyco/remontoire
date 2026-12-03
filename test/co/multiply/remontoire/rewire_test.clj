@@ -47,15 +47,15 @@
 (defn load-lib!
   "What a `remove-ns` reloader leaves behind: `lib` removed, then loaded
    back into a new namespace object — `f` and the macro `m` answering
-   `tag`, and a fresh generation of the deftype `T`; without `f` when `f?`
+   `tag`, and a fresh generation of the deftype `T`; without `f` when `with-f`
    is false. Public, so an eval can drive it the way an eval drives a
    host's reload."
   ([tag] (load-lib! tag true))
-  ([tag f?]
+  ([tag with-f]
    (remove-ns lib)
    (binding [*ns* (create-ns lib)]
      (refer-clojure)
-     (when f? (eval `(defn ~'f [] ~tag)))
+     (when with-f (eval `(defn ~'f [] ~tag)))
      (eval `(defmacro ~'m [] ~tag))
      (eval '(deftype T [x]))
      *ns*)))

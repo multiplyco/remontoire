@@ -108,7 +108,8 @@ once. This teaches the workflow, including scratch namespaces and background wor
 setup or a separately maintained copy of the API reference.
 
 The server also includes discoverable Clojure recipe namespaces for common patterns: cleanup, deadlines, bounded
-parallelism, partial results, repeating work, and putting uploaded files in place. The agent can read them using the same navigation tools.
+parallelism, partial results, repeating work, and putting uploaded files in place. The agent can read them using the
+same navigation tools.
 
 MCP carries eval forms as data, avoiding an extra layer of shell quoting. Clients that support MCP tasks use their
 existing controls to follow and cancel background work. Most of the toolkit remains ordinary Clojure functions
@@ -136,10 +137,10 @@ waits and stops. The tools are the same for a client on the stateless 2026-07-28
 with the earlier revisions' `initialize`.
 
 Inside evals, the toolkit is the `__r` namespace, aliased everywhere the agent goes: `nses`, `vars`, `outline`, `doc`,
-`source` and `file` for navigation; `res`, `evals`, `out` and `failure` for the registry; `sessions`, `introduce!`
-and `release!` for sharing the JVM with other connected sessions; `upload-url` and `uploads` for files sent to the JVM. Running entries remain addressable. Settled results
-are protected until delivered or released, including release when their session ends; they then enter a bounded
-least-recently-used pool. Eviction is always announced, never silent.
+`source` and `file` for navigation; `res`, `evals`, `out` and `failure` for the registry; `sessions`, `introduce!` and
+`release!` for sharing the JVM with other connected sessions; `upload-url` and `uploads` for files sent to the JVM.
+Running entries remain addressable. Settled results are protected until delivered or released, including release when
+their session ends; they then enter a bounded least-recently-used pool. Eviction is always announced, never silent.
 
 The composition language is `clojure.core`: filter and transform the returned data in the JVM, then return just what
 you need. The live API reference describes each function's accepted inputs, options, and output shape.
@@ -155,7 +156,7 @@ carrying its own Quiescent dependency resolves a single version for both.
 Add it from [Clojars](https://clojars.org/co.multiply/remontoire):
 
 ```clojure
-co.multiply/remontoire {:mvn/version "0.11.0"}
+co.multiply/remontoire {:mvn/version "0.11.1"}
 ```
 
 ## Starting the endpoint
@@ -180,7 +181,7 @@ is given; `stop!` first to change them. Options, with their defaults:
 | `:allowed-origins` | `#{}`         | Browser `Origin` values accepted. Empty refuses every browser (see below).                        |
 | `:capacity`        | `20`          | Settled, delivered registry entries retained; raise if results you reach back for report evicted. |
 | `:describe`        | `nil`         | The server's self-description, woven into the connect-time intro (see below).                     |
-| `:gateway?`        | `false`       | Be the one address a fleet of instances is reached through (see "Many machines, one address").    |
+| `:gateway`         | `false`       | Be the one address a fleet of instances is reached through (see "Many machines, one address").    |
 | `:attach`          | `nil`         | A gateway's base address, `"http://host:port"`, to attach to as a node of its fleet.              |
 | `:name`            | hostname      | A gateway's or node's identity among the fleet (see "Many machines, one address").                |
 
@@ -192,7 +193,7 @@ and post-deploy sanity. Plain JSON, no session minted, no state touched:
 
 ```
 $ curl http://127.0.0.1:7888/probe
-{"server":"remontoire","version":"0.11.0","describe":"the production system behind example.com"}
+{"server":"remontoire","version":"0.11.1","describe":"the production system behind example.com"}
 ```
 
 `server` is the fixed discriminator to key on; `describe` is the `init!`-time self-description, `null` when unset.
@@ -248,7 +249,7 @@ removes that: the client holds one entry, and machines come and go behind it.
 
 ```clojure
 ;; on the machine every client points at
-(remontoire/init! {:gateway? true :bind "<private address>"})
+(remontoire/init! {:gateway true :bind "<private address>"})
 
 ;; on each of the others
 (remontoire/init! {:attach "http://<gateway address>:7888" :name "build-box"})

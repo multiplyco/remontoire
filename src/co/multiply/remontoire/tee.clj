@@ -65,9 +65,9 @@
     (fn [{:keys [lines chars partial total]} ^String added]
       (let [s      (str partial added)
             pieces (str/split s #"(?<=\n)")
-            whole? (str/ends-with? s "\n")
-            done   (if whole? pieces (pop pieces))
-            part   (if whole? "" (peek pieces))
+            whole  (str/ends-with? s "\n")
+            done   (if whole pieces (pop pieces))
+            part   (if whole "" (peek pieces))
             part'  (let [n (count part)]
                      (if (> n bank-cap) (subs part (- n bank-cap)) part))
             room   (- bank-cap (count part'))

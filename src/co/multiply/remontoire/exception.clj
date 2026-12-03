@@ -5,7 +5,7 @@
    §3's second element type — so it reduces, filters and maps like any other
    result in the library, and its elements feed `nav/form`:
 
-       (->> (exc/trace e) (filter :clj?) (map :sym) (map nav/form))
+       (->> (exc/trace e) (filter :clj) (map :sym) (map nav/form))
 
    `profile` is the ocular half: what went wrong, pruned for reading, with a
    trace attached. `render` turns a profile into a string. They are decoupled;
@@ -54,8 +54,8 @@
   [elem]
   (let [file (StackTraceElement/.getFileName elem)
         row  (StackTraceElement/.getLineNumber elem)
-        clj? (contains? fn-methods (method-name elem))]
-    (cond-> {:sym (if clj?
+        clj  (contains? fn-methods (method-name elem))]
+    (cond-> {:sym (if clj
                     ;; Anonymous fns munge to `fn__6595`; the counter is noise.
                     (symbol (str/replace (repl/demunge (class-name elem)) #"--\d+$" ""))
                     (symbol (class-name elem) (method-name elem)))}
@@ -63,7 +63,7 @@
       ;; `long`, because `getLineNumber` returns an int and §3 asks for the
       ;; value a Clojure reader would produce.
       (pos? row) (assoc :row (long row))
-      clj? (assoc :clj? true))))
+      clj (assoc :clj true))))
 
 
 (defn- collapse
@@ -259,7 +259,7 @@
 
   ;; The navigable half: sequential, complete, filterable.
   (->> (trace (try (prone-to-throwing) (catch Throwable e e)))
-    (filter :clj?)
+    (filter :clj)
     (map :sym))
 
   ;; The ocular half. No baseline: the complete trace, down through nrepl and

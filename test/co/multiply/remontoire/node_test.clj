@@ -30,7 +30,7 @@
 
 
 ;; What the scripted gateway heard, in order: [what message] for the small
-;; messages, [:attach message] for each attach, [:answer {:rid :head :end :end? :body}].
+;; messages, [:attach message] for each attach, [:answer {:rid :head :end :ends :body}].
 (def ^:private heard (LinkedBlockingQueue.))
 
 
@@ -110,14 +110,14 @@
 
 (defn- frames!
   "Answer `exchange` with `chunks` as the gateway frames a body, and the
-   last frame only when `whole?`."
-  [exchange chunks whole?]
+   last frame only when `whole`."
+  [exchange chunks whole]
   (HttpExchange/.sendResponseHeaders exchange 200 0)
   (with-open [out (DataOutputStream. (HttpExchange/.getResponseBody exchange))]
     (doseq [^bytes chunk chunks]
       (.writeInt out (alength chunk))
       (.write out chunk 0 (alength chunk)))
-    (when whole? (.writeInt out 0))))
+    (when whole (.writeInt out 0))))
 
 
 (defn- respond!
@@ -191,7 +191,7 @@
                 part    {:rid  arg
                          :head (some-> (.getFirst headers "X-Head") (json/read-str :key-fn keyword))
                          :end  (.getFirst headers "X-End")
-                         :end? (some? (.getFirst headers "X-End"))
+                         :ends (some? (.getFirst headers "X-End"))
                          :answers (.getFirst headers "X-Answers")
                          :body body}]
             (LinkedBlockingQueue/.put heard [:answer part])
@@ -322,12 +322,12 @@
   "The whole answer to request `rid`, its parts joined."
   [rid]
   (loop [answer {:body ""}]
-    (let [{:keys [head end? body] :as part} (hear :answer)]
+    (let [{:keys [head ends body] :as part} (hear :answer)]
       (cond
         (nil? part) answer
         (not= rid (:rid part)) (recur answer)
         :else (let [answer (cond-> (update answer :body str body) head (assoc :head head))]
-                (if end? answer (recur answer)))))))
+                (if ends answer (recur answer)))))))
 
 
 (defn- eventually
@@ -616,7 +616,7 @@
     (let [part (hear :answer #(= rid (:rid %)))]
       (cond
         (nil? part) parts
-        (:end? part) (conj parts part)
+        (:ends part) (conj parts part)
         :else (recur (conj parts part))))))
 
 
@@ -1310,7 +1310,7 @@
                [:headers "Accept"] ["text/event-stream"]))
       (let [parts (parts-of "r1")]
         (is (= [200] (vec (keep #(get-in % [:head :status]) parts))) "one HTTP head per exchange")
-        (is (:end? (last parts)) "the gateway is told the open stream ended")))))
+        (is (:ends (last parts)) "the gateway is told the open stream ended")))))
 
 
 (deftest a-welcome-that-names-no-cadence-to-keep-is-not-an-attachment

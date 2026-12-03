@@ -83,7 +83,7 @@
 ;;          changed at all, and by a wait for a change while it compares:
 ;;          who is told of a change is decided in the step that makes it.
 ;; :state   atom of
-;;   :ended?   true from `stop!` on, and never false again
+;;   :run-ended true from `stop!` on, and never false again
 ;;   :nodes    name → {:id str, :queue LinkedBlockingQueue, :since ms,
 ;;                     :heard AtomicLong, :version str, :seq AtomicLong}
 ;;             `:id` names this attachment and no other, of any gateway's:
@@ -107,7 +107,7 @@
 ;;             nowhere and given to nobody for as long as the run lasts.
 ;;   :started  ms
 ;; :pending atom of rid → {:exchange HttpExchange, :done promise,
-;;                         :entry node-entry, :answering? atom,
+;;                         :entry node-entry, :answering atom,
 ;;                         :answered atom, :request-ids #{id}, :peer host,
 ;;                         :cid str}
 ;;          `:done` is delivered `:answered`, or `:gone` when the answer
@@ -133,7 +133,7 @@
   (let [run {:id       (str (random-uuid))
              :name     name
              :lock     (Object.)
-             :state    (atom {:ended? false :nodes {} :departed {} :routes {} :issued {} :ended #{} :retired #{}
+             :state    (atom {:run-ended false :nodes {} :departed {} :routes {} :issued {} :ended #{} :retired #{}
                               :started (System/currentTimeMillis)})
              :pending  (atom {})
              :waiters  (atom {})
@@ -237,7 +237,7 @@
                    ;; cancelled, which nothing here is told of.
                    (swap! waiters unsettled)
                    (let [state @state]
-                     (if (:ended? state)
+                     (if (:run-ended state)
                        ::stopped
                        (or (roster-line run state name)
                          (do (swap! waiters update name (fnil conj []) p)
@@ -293,7 +293,7 @@
    has ended: its stop lets every node go, which is no change to its
    fleet, and tells the waits so."
   [{:keys [watchers] :as run} state]
-  (when-not (:ended? state)
+  (when-not (:run-ended state)
     (let [present (membership state)
           {told true kept false} (group-by #(not= present (:seen %)) (waiting @watchers))]
       (reset! watchers (vec kept))
@@ -325,7 +325,7 @@
                        ;; being cancelled, which nothing here is told of.
                        (swap! watchers waiting)
                        (cond
-                         (:ended? state) ::stopped
+                         (:run-ended state) ::stopped
                          (not= present (or seen present)) (roster-of run state)
                          :else (do (swap! watchers conj {:seen present :wait p})
                                  nil))))]
@@ -480,10 +480,10 @@
    has ended, which nobody joins."
   [{:keys [state lock] :as run} name entry reported over]
   (locking lock
-    (let [{:keys [ended? nodes]} @state
+    (let [{:keys [run-ended nodes]} @state
           holder (get nodes name)]
       (cond
-        ended? :ended
+        run-ended :ended
         (and holder (not (identical? holder over))) :held
         :else (settle! run name reported entry)))))
 
@@ -512,7 +512,7 @@
    for a change that a node was forgotten."
   [{:keys [state] :as run}]
   (Thread/startVirtualThread
-    #(while (not (:ended? @state))
+    #(while (not (:run-ended @state))
        (prune-departed! run)
        (Thread/sleep (long beat-ms)))))
 
@@ -591,7 +591,7 @@
               ;; are told so by its stop.
               (let [[line waiting] (locking lock
                                      (let [state @state]
-                                       (when (and (not (:ended? state))
+                                       (when (and (not (:run-ended state))
                                                (identical? entry (get-in state [:nodes name])))
                                          [(roster-line run state name)
                                           (get (first (swap-vals! waiters #(dissoc (unsettled %) name))) name)])))]
@@ -646,7 +646,7 @@
           "beat"
           (let [retire (locking lock
                          (cond
-                           (:ended? @state) ::ended
+                           (:run-ended @state) ::ended
                            (not (attached?)) ::gone
                            (fresh? entry seq) (settle! run name sessions nil)))]
             (case retire
@@ -657,9 +657,9 @@
 
           "register"
           (case (locking lock
-                  (let [{:keys [ended? issued retired]} @state]
+                  (let [{:keys [run-ended issued retired]} @state]
                     (cond
-                      ended? ::ended
+                      run-ended ::ended
                       (not (attached?)) ::gone
 
                       ;; A registration asks for a draw nobody has had:
@@ -700,9 +700,9 @@
    is the JVM's, which a later run answers for."
   [{:keys [state lock name]} handle take!]
   (locking lock
-    (let [{:keys [ended? issued retired]} @state]
+    (let [{:keys [run-ended issued retired]} @state]
       (cond
-        ended? (throw (ex-info ended-text {:handle handle}))
+        run-ended (throw (ex-info ended-text {:handle handle}))
         (or (contains? issued handle) (contains? retired handle)) false
         :else (do (take!)
                 (swap! state assoc-in [:issued handle] name)
@@ -733,7 +733,7 @@
       ;; that finds it there must come after it in the queue.
       (locking (:queue entry)
         (swap! pending assoc rid
-          (merge {:exchange exchange :done done :entry entry :answering? answering :answered answered}
+          (merge {:exchange exchange :done done :entry entry :answering answering :answered answered}
             (select-keys extra [:request-ids :peer :cid])))
         (LinkedBlockingQueue/.put (:queue entry)
           (merge {:type    "request"
@@ -777,7 +777,7 @@
   [{:keys [pending]} node-exchange rid]
   (let [headers (HttpExchange/.getRequestHeaders node-exchange)
         end     (Headers/.getFirst headers "X-End")
-        {:keys [exchange done answering? answered]} (get @pending rid)
+        {:keys [exchange done answering answered]} (get @pending rid)
         bytes   (InputStream/.readAllBytes (HttpExchange/.getRequestBody node-exchange))
         status  (if (nil? exchange)
                   404
@@ -789,10 +789,10 @@
 
                       :else
                       (try
-                        (swap! answering? #(or % :cut))
+                        (swap! answering #(or % :cut))
                         (when-let [head (Headers/.getFirst headers "X-Head")]
                           (let [{:keys [status length headers]} (json/read-str head :key-fn keyword)]
-                            (when (stream? headers) (reset! answering? :stream))
+                            (when (stream? headers) (reset! answering :stream))
                             (doseq [[k vs] headers, v vs]
                               (Headers/.add (HttpExchange/.getResponseHeaders exchange) (name k) v))
                             (HttpExchange/.sendResponseHeaders exchange (int status) (long length))))
@@ -844,7 +844,7 @@
    routed, nil when this JVM is to answer — it holds the session, or will
    refuse it — and `{:refuse text}` for a retired handle, and while a
    freshly started gateway cannot yet tell a dead handle from one it has
-   not been told of. A retirement is `:final?`: asking again changes
+   not been told of. A retirement is `:final`: asking again changes
    nothing. `fleet` is the run's state as it was read when the request
    was found to be a live run's, the one reading its place is decided by."
   [fleet handle]
@@ -857,7 +857,7 @@
         {:refuse (str "Session " (pr-str handle) " was retired: its id turned up on two instances, so "
                    "two conversations may hold it, and the gateway carries it to neither. Call "
                    "create-session for a new one.")
-         :final? true}
+         :final true}
 
         (routes handle) {:node (routes handle)}
         (session/live? handle) nil
@@ -909,14 +909,14 @@
    `run` is the run the request was sent to: a node named as it is, is
    this JVM, whatever name the JVM goes by now. `fleet` is as
    `handle-target` has it."
-  [{:keys [pending] self :name} fleet {:keys [method params]} {:keys [cid modern?]}]
+  [{:keys [pending] self :name} fleet {:keys [method params]} {:keys [cid modern]}]
   (let [{:keys [arguments]} params]
     (case method
       "tools/call"
       (if (= "create-session" (:name params))
         (let [node (:node arguments)]
           (when (and (string? node) (not= node self))
-            {:node node :create? true}))
+            {:node node :create true}))
         (handle-target fleet (:session-id arguments)))
 
       ("tasks/get" "tasks/update" "tasks/cancel")
@@ -926,7 +926,7 @@
       "notifications/cancelled"
       ;; As an instance alone has it (§5): a notice without a connection
       ;; names nothing, and is left to this JVM to ignore.
-      (when (and cid (not modern?))
+      (when (and cid (not modern))
         (let [id   (:requestId params)
               sent (filterv (fn [p] (and (contains? (:request-ids p) id) (= cid (:cid p))))
                      (vals @pending))
@@ -947,10 +947,10 @@
 
 
 (defn- away-text
-  [{:keys [state] :as run} node create?]
+  [{:keys [state] :as run} node create]
   (let [attached (mapv :name (filter #(and (:attached %) (not (:gateway %))) (roster-of run)))
         heard    (get-in @state [:departed node])]
-    (if (or create? (nil? heard))
+    (if (or create (nil? heard))
       (str "No node named " (pr-str node) " is attached. Attached: " (pr-str attached)
         ". `(__r.gw/node " (pr-str node) ")`, evaluated in a session on the gateway, waits for one.")
       (str "Node " (pr-str node) ", where this session lives, is not attached — last heard "
@@ -961,21 +961,21 @@
 
 (defn- refusals
   "The gateway's own answer to the requests among `messages`, encoded — as
-   the batch they came in when `batch?` — or nil when none of them is a
+   the batch they came in when `batch` — or nil when none of them is a
    request."
-  [messages batch? modern? text]
+  [messages batch modern text]
   (let [said (into []
                (comp (filter #(some? (:id %)))
-                 (map #(mcp/tool-refusal % modern? text)))
+                 (map #(mcp/tool-refusal % modern text)))
                messages)]
     (when (seq said)
-      (http/encode (if batch? said (first said))))))
+      (http/encode (if batch said (first said))))))
 
 
 (defn- refuse!
   "Answer the requests among `messages` in the gateway's own words."
-  [exchange messages batch? modern? text]
-  (if-let [said (refusals messages batch? modern? text)]
+  [exchange messages batch modern text]
+  (if-let [said (refusals messages batch modern text)]
     (http/respond! exchange 200 http/json-content-type said)
     (http/respond! exchange 202 nil nil)))
 
@@ -986,23 +986,23 @@
    and which attachment is that node: answers truthy when it was the
    fleet's and has been answered — forwarded, or refused here — and nil
    when this JVM is to serve it."
-  [run fleet exchange {:keys [kind payload body modern? peer session]}]
+  [run fleet exchange {:keys [kind payload body modern peer session]}]
   (case kind
     :upload
-    (when-let [{:keys [node refuse final?]} (handle-target fleet session)]
+    (when-let [{:keys [node refuse final]} (handle-target fleet session)]
       (if-let [entry (and node (get-in fleet [:nodes node]))]
         (forward! run exchange node entry {:peer peer}
           (fn [sent]
             (when (= :unsent sent)
               (plain! exchange 502 (str "Node " (pr-str node) " went away before answering\n")))))
-        (plain! exchange (if final? 410 503) (str (or refuse (away-text run node false)) "\n")))
+        (plain! exchange (if final 410 503) (str (or refuse (away-text run node false)) "\n")))
       true)
 
     :mcp
     (let [cid      (http/header exchange "Mcp-Session-Id")
-          batch?   (sequential? payload)
-          messages (filterv map? (if batch? payload [payload]))
-          targets  (mapv #(message-target run fleet % {:cid cid :modern? modern?}) messages)
+          batch    (sequential? payload)
+          messages (filterv map? (if batch payload [payload]))
+          targets  (mapv #(message-target run fleet % {:cid cid :modern modern}) messages)
           ;; Where each message has to go: an attachment, or here. A name
           ;; is not a place: it passes from one JVM to the next, and a
           ;; cancellation follows its request to the JVM that has it while
@@ -1017,12 +1017,12 @@
                                t t
                                (some? (:id m)) ::here)))
                      (map vector messages targets))
-          refuse   #(refuse! exchange messages batch? modern? %)]
+          refuse   #(refuse! exchange messages batch modern %)]
       (when-let [{:keys [node entry decline] unknown :refuse} (first (remove #(or (nil? %) (:here %)) targets))]
         ;; The connection is the gateway's to keep: it answered the
         ;; handshake, and the node never saw it.
         (some-> cid session/connected!)
-        (let [create? (boolean (some :create? targets))
+        (let [create (boolean (some :create targets))
               node    (or node (some :node targets) (node-of run entry))
               ;; The attachment the handle was found on, from the reading
               ;; that found it: the name may have passed to another JVM
@@ -1041,7 +1041,7 @@
 
             unknown (refuse unknown)
 
-            (nil? entry) (refuse (away-text run node create?))
+            (nil? entry) (refuse (away-text run node create))
 
             :else
             (forward! run exchange node entry
@@ -1049,11 +1049,11 @@
                        :peer        peer
                        ;; A cancellation is looked for by connection, which
                        ;; only a legacy request has, whatever its headers.
-                       :cid         (when-not modern? cid)
+                       :cid         (when-not modern cid)
                        :request-ids (into #{} (keep :id) messages)}
                 ;; A node never saw the handshake, so what the client
                 ;; said in it rides along with the session's creation.
-                (and create? cid) (assoc :client (session/connection-client cid)))
+                (and create cid) (assoc :client (session/connection-client cid)))
               (fn [sent]
                 (case sent
                   :unsent (refuse (str "Node " (pr-str node) " did not answer: it went away, or its "
@@ -1067,7 +1067,7 @@
                   ;; stopped by the same loss; gone with a JVM that died;
                   ;; still running on a machine that only dropped off the
                   ;; network.
-                  :stream (when-let [said (refusals messages batch? modern?
+                  :stream (when-let [said (refusals messages batch modern
                                             (str "The answer from node " (pr-str node) " was cut short: it went "
                                               "away, or part of its answer was lost on the way here. What "
                                               "became of the call is not known. It may not have started, "
@@ -1086,17 +1086,17 @@
    it. A request the run accepted and comes to serve after it has ended is
    refused whole: it is the next run's to carry no more than it is this
    JVM's to serve in a node's place, or in its own."
-  [run exchange {:keys [kind payload modern?] :as request}]
+  [run exchange {:keys [kind payload modern] :as request}]
   ;; Read once: whether the run is live and where its handles go are one
   ;; answer, with no stop between them.
   (let [fleet @(:state run)]
-    (if-not (:ended? fleet)
+    (if-not (:run-ended fleet)
       (dispatch! run fleet exchange request)
       (do
         (if (= :upload kind)
           (plain! exchange 503 (str ended-text "\n"))
-          (let [batch? (sequential? payload)]
-            (refuse! exchange (filterv map? (if batch? payload [payload])) batch? modern? ended-text)))
+          (let [batch (sequential? payload)]
+            (refuse! exchange (filterv map? (if batch payload [payload])) batch modern ended-text)))
         true))))
 
 
@@ -1162,7 +1162,7 @@
   (when-let [{:keys [state lock]} @current]
     ;; Under the lock an attach is admitted under, and a wait compared.
     (locking lock
-      (swap! state assoc :ended? true)))
+      (swap! state assoc :run-ended true)))
   nil)
 
 
@@ -1179,7 +1179,7 @@
     ;; First, when `end!` has not: nobody joins a run that is ending, and
     ;; no wait is left on it from here on.
     (locking lock
-      (swap! state assoc :ended? true))
+      (swap! state assoc :run-ended true))
     (doseq [[name entry] (:nodes @state)]
       (detach! run name entry))
     (doseq [p (concat (mapcat val (first (reset-vals! waiters {})))

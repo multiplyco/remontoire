@@ -36,7 +36,7 @@
    ;; machine's hostname unless given, which is a default and no more —
    ;; give one wherever the hostname is not the identity meant, as for
    ;; each of several JVMs on one machine.
-   :gateway?        false
+   :gateway         false
    :attach          nil
    :name            nil})
 
@@ -66,15 +66,26 @@
          "/mcp" nil nil)))
 
 
+(defn- as-spelled-now
+  "`opts` with the gateway option under its name. 0.11.0 spelled it
+   `:gateway?`, and a host written for that release is still a gateway:
+   the old key is read where the new one is not given, and is in nothing
+   kept or reported."
+  [opts]
+  (cond-> (dissoc opts :gateway?)
+    (and (contains? opts :gateway?) (not (contains? opts :gateway)))
+    (assoc :gateway (:gateway? opts))))
+
+
 (defn- role-of
   "What `opts` make of this instance among others (§15): `:gateway`,
    `:node`, or nil for an instance alone."
-  [{:keys [gateway? attach] :as opts}]
+  [{:keys [attach] :as opts}]
   (cond
-    (and gateway? attach)
+    (and (:gateway opts) attach)
     (throw (ex-info "An instance is a gateway or attaches to one, not both"
-             (select-keys opts [:gateway? :attach])))
-    gateway? :gateway
+             (select-keys opts [:gateway :attach])))
+    (:gateway opts) :gateway
     attach :node))
 
 
@@ -94,9 +105,9 @@
     (mcp/configure! (select-keys opts [:describe]))
     ;; Root `*out*` tee for output attribution (§11) — install is part of
     ;; init, so inert-until-init covers the root swap too.
-    (let [installed? (tee/install!)]
+    (let [installed (tee/install!)]
       (fn []
-        (when installed? (tee/uninstall!))
+        (when installed (tee/uninstall!))
         (mcp/configure! {:describe describe-was})
         (fleet/configure! role-was name-was)
         (registry/capacity! capacity-was)))))
@@ -127,16 +138,16 @@
    answers for the JVM's sessions by then, a gateway perhaps with routes
    of its own, was not asked."
   []
-  (let [ended? (atom false)
+  (let [ended  (atom false)
         hooks  {:claim (fn [handle take!]
-                         (locking ended?
-                           (when @ended?
+                         (locking ended
+                           (when @ended
                              (throw (ex-info (str "The endpoint this request was sent to has stopped. "
                                                "Nothing was opened.")
                                       {:handle handle})))
                            (take!)
                            true))}]
-    (reset! alone ended?)
+    (reset! alone ended)
     (session/fleet-hooks! hooks)
     {:fleet hooks}))
 
@@ -145,9 +156,9 @@
   "End the run of an instance alone. Safe when there is none."
   []
   (session/fleet-hooks! nil)
-  (when-let [ended? (first (reset-vals! alone nil))]
-    (locking ended?
-      (reset! ended? true)))
+  (when-let [ended (first (reset-vals! alone nil))]
+    (locking ended
+      (reset! ended true)))
   nil)
 
 
@@ -200,14 +211,14 @@
                       retained. Default 20.
      :describe        String, the server's self-description, for the
                       connect-time intro. Default nil.
-     :gateway?        Boolean, be the one address a fleet is reached
+     :gateway         Boolean, be the one address a fleet is reached
                       through. Default false.
      :attach          String, a gateway's base address,
                       \"http://host:port\", to attach to as a node of its
-                      fleet. Not together with `:gateway?`.
+                      fleet. Not together with `:gateway`.
      :name            String, this instance's identity among a fleet.
-                      Default the hostname. Read only with `:gateway?`
-                      or `:attach`.
+                      Default the hostname. Read only with `:gateway` or
+                      `:attach`.
 
    Output shape:
    {:url  String  ; where the endpoint answers
@@ -216,7 +227,7 @@
   ([opts]
    (locking running
      (-> (or @running
-           (let [opts   (merge defaults opts)
+           (let [opts   (merge defaults (as-spelled-now opts))
                  role   (role-of opts)
                  opts   (cond-> opts role (update :name #(or % (fleet/default-name))))
                  ;; Before the port opens, so no request ever sees the

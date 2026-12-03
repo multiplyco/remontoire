@@ -225,12 +225,12 @@
    API: one the caller has pointed at something else is theirs."
   [ns]
   (let [held  (get (ns-aliases ns) '__r.gw)
-        ours? (= 'co.multiply.remontoire.api.gw (some-> held ns-name))]
+        ours  (= 'co.multiply.remontoire.api.gw (some-> held ns-name))]
     (cond
-      (fleet/gateway?) (when-not ours?
+      (fleet/gateway?) (when-not ours
                          (binding [*ns* ns]
                            (require '[co.multiply.remontoire.api.gw :as __r.gw])))
-      ours? (rewire/unalias! ns '__r.gw held))
+      ours (rewire/unalias! ns '__r.gw held))
     nil))
 
 
@@ -406,10 +406,10 @@
                            (when (and (some? sid) (not (contains? after sid)))
                              (run! remove-ns (scratch-nses sid)))
                            swapped))
-        went?          (and (contains? before sid) (not (contains? after sid)))]
-    (when went?
+        went           (and (contains? before sid) (not (contains? after sid)))]
+    (when went
       (some-> (get-in before [sid :upload-dir]) delete-tree!))
-    went?))
+    went))
 
 
 (defn drop!

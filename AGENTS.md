@@ -8,6 +8,10 @@ Running, testing, the design method and releasing are in CONTRIBUTING.md, shared
 
 Prefer method values for Java interop. `(Class/.method …)` over `(.method ^Class …)`.
 
+A question mark is for predicates: a name ending in `?` is a function that can be run on something. A boolean is not
+one, so keywords and locals that hold a boolean go without — `:gateway`, not `:gateway?`; `(let [whole (…)] …)`, not
+`whole?`. That covers options, map keys, wire fields and the names in a `:keys` destructuring alike.
+
 ## Releases
 
 Henrik runs the deploy.

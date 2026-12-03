@@ -160,11 +160,11 @@
         read  (atom nil)]
     (registry/capacity! 1)
     (with-redefs [session/drop! (fn [sid]
-                                  (let [went? (drop! sid)]
+                                  (let [went (drop! sid)]
                                     (reset! late (admit! gone :late))
                                     (reset! read (admit! live :read))
                                     (registry/res @read)
-                                    went?))]
+                                    went))]
       (registry/release-session! gone))
     (admit! live :pressure)
     (is (= :read @(registry/res @read)) "what the living read last is what is kept")

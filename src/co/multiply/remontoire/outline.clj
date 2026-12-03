@@ -116,7 +116,7 @@
    nil when neither matches. A docstring hit in bare mode quotes its
    matching lines as `:matched` — the answer shows its evidence, the way
    grep shows the line and not just the file."
-  [v include-docstrings? name-hit doc-hit]
+  [v include-docstrings name-hit doc-hit]
   (let [{:keys [name arglists doc line macro private dynamic]} (meta v)
         doc-hits (when (and doc-hit doc)
                    (into [] (comp (filter doc-hit) (map str/trim))
@@ -130,8 +130,8 @@
           dynamic (assoc :dynamic true)
           multi (assoc :dispatches multi)
           line (assoc :line line)
-          (and doc include-docstrings?) (assoc :doc doc)
-          (and (seq doc-hits) (not include-docstrings?)) (assoc :matched doc-hits))))))
+          (and doc include-docstrings) (assoc :doc doc)
+          (and (seq doc-hits) (not include-docstrings)) (assoc :matched doc-hits))))))
 
 
 (defn file
@@ -258,7 +258,7 @@
   ([match {:keys [search-docstrings] :or {search-docstrings true}}]
    (let [[nsp np] (when (or (string? match) (symbol? match))
                     (qualified match))
-         qregex?  (and (instance? Pattern match)
+         qregex   (and (instance? Pattern match)
                     (str/includes? (Pattern/.pattern match) "/"))
          m        (cond
                     nsp             (not-empty np)
@@ -270,14 +270,14 @@
                              {:match match})))
          exact    (when hit (exactly m))
          doc-hit  (when (and hit search-docstrings) hit)
-         subject  (if qregex?
+         subject  (if qregex
                     #(str (:ns %) "/" (:name %))
                     #(str (:name %)))
          tier     (fn [e]
                     (if-not hit
                       0
                       (let [n (subject e)
-                            s (if qregex?
+                            s (if qregex
                                 (str (:ns e) "/" (stem (str (:name e))))
                                 (stem n))]
                         (cond
@@ -289,7 +289,7 @@
             (keep find-ns (nses nsp {:search-docstrings false}))
             (all-ns))
        (mapcat (fn [ns]
-                 (let [name-hit (if qregex?
+                 (let [name-hit (if qregex
                                   #(hit (str (ns-name ns) "/" %))
                                   hit)]
                    (map #(into {:ns (ns-name ns)} %)

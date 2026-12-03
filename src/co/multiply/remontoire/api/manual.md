@@ -25,7 +25,8 @@ otherwise. That one property sets the frame of mind:
 - Cancellation on the JVM is cooperative: it interrupts, and what a cancelled eval leaves behind is whatever its code
   does on the way out. Work entangled with other systems is as cancellable as its cleanup makes it — cleanup that
   releases or rolls back unwinds it fully: `try`/`finally` around a synchronous body, `q/finally` on a task (see the
-  `cleanup` pattern namespace). Without it, work stops wherever the interrupt lands. Before cancelling work with side effects in flight, reason about which of the two you are holding.
+  `cleanup` pattern namespace). Without it, work stops wherever the interrupt lands. Before cancelling work with side
+  effects in flight, reason about which of the two you are holding.
 - Blocking is cheap: an eval's virtual thread parks on `@`, `Thread/sleep` or blocking IO without tying up a platform
   thread, and Quiescent's platform-park guard never fires on it. Leave `q/throw-on-platform-park!` alone — it is a
   JVM-wide switch, not a setting for your eval.

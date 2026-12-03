@@ -27,9 +27,9 @@
 
 (deftest manual-follows-the-sessions-task-support
   ;; Recorded at create-session (§11); the variant markers never leak.
-  (let [read-as (fn [tasks?]
+  (let [read-as (fn [follows-tasks]
                   (let [sid (session/mint!)]
-                    (session/client! sid {:tasks tasks?})
+                    (session/client! sid {:tasks follows-tasks})
                     (binding [session/*session* sid]
                       (with-out-str (api/manual)))))
         tasks   (read-as true)

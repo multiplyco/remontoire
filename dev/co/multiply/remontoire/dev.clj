@@ -31,5 +31,5 @@
                            :name   (or name (str "node-" (java.lang.ProcessHandle/.pid (java.lang.ProcessHandle/current))))
                            :port   (if port (parse-long port) 0)})
       @(promise))
-    (do (remontoire/init! {:gateway? true})
+    (do (remontoire/init! {:gateway true})
       (apply nrepl/-main args))))

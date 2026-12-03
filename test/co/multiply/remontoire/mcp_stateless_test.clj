@@ -27,20 +27,20 @@
 
 
 (defn- meta-of
-  [tasks?]
+  [follows-tasks]
   (cond-> {:io.modelcontextprotocol/protocolVersion "2026-07-28"
            :io.modelcontextprotocol/clientInfo      {:name "suite" :version "0"}}
-    tasks? (assoc :io.modelcontextprotocol/clientCapabilities
-             {:extensions {:io.modelcontextprotocol/tasks {}}})))
+    follows-tasks (assoc :io.modelcontextprotocol/clientCapabilities
+                    {:extensions {:io.modelcontextprotocol/tasks {}}})))
 
 
 (defn- rpc!
   "One stateless message, then its delivery mark, as the transport runs it
    once the write goes out."
   ([method params] (rpc! method params true))
-  ([method params tasks?]
+  ([method params follows-tasks]
    (let [resp (mcp/handle-modern {:jsonrpc "2.0" :id 1 :method method
-                                  :params  (assoc params :_meta (meta-of tasks?))}
+                                  :params  (assoc params :_meta (meta-of follows-tasks))}
                 {:peer "test"})]
      (when-let [mark! (::mcp/delivered (meta resp))] (mark!))
      resp)))
@@ -48,18 +48,18 @@
 
 (defn- call!
   ([tool args] (call! tool args true))
-  ([tool args tasks?] (rpc! "tools/call" {:name tool :arguments args} tasks?)))
+  ([tool args follows-tasks] (rpc! "tools/call" {:name tool :arguments args} follows-tasks)))
 
 
 (defn- create-session!
   ([] (create-session! true))
-  ([tasks?]
-   (tu/session-of (call! "create-session" {} tasks?))))
+  ([follows-tasks]
+   (tu/session-of (call! "create-session" {} follows-tasks))))
 
 
 (defn- listed
-  [tasks?]
-  (get-in (rpc! "tools/list" {} tasks?) [:result :tools]))
+  [follows-tasks]
+  (get-in (rpc! "tools/list" {} follows-tasks) [:result :tools]))
 
 
 (defn- entry-of

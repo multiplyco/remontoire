@@ -95,9 +95,9 @@
    connection, which costs it only the tool-list announcement. No session
    hangs off the id: a tool call names its own."
   [exchange payload]
-  (let [init? (let [im? #(= "initialize" (:method %))]
-                (boolean (if (sequential? payload) (some im? payload) (im? payload))))]
-    (if init?
+  (let [init (let [im? #(= "initialize" (:method %))]
+               (boolean (if (sequential? payload) (some im? payload) (im? payload))))]
+    (if init
       (let [cid (session/connect!)]
         (Headers/.set (HttpExchange/.getResponseHeaders exchange) "Mcp-Session-Id" cid)
         cid)
@@ -225,13 +225,13 @@
    eval's output once it has one. A beat goes out under that token and no
    other, and a bank not read before is read from its start.
 
-   With `probe?` — the stateless wire, where a closed stream is the
+   With `probe` — the stateless wire, where a closed stream is the
    client's cancellation (§5) — an idle poll also writes a quiet SSE
    comment, so a hangup is noticed at the next poll or two and not at the
    next beat: at 15 s a beat comes too late for a client that left inside
    the 10 s task grace (measured 2026-11-24). A beat that fails delivers
    `::gone`, and nothing more is written to the stream."
-  [send! done sids display probe?]
+  [send! done sids display probe]
   (Thread/startVirtualThread
     (fn []
       (loop [n 1 seen nil cursor 0 polls 0 idle 0]
@@ -256,7 +256,7 @@
               (when (write-beat! send! done sids (beat-frame token n (str "evaluating · " secs " s")))
                 (recur (inc n) bank cursor polls' 0))
 
-              (or (not probe?) (write-beat! send! done sids ": hb\n\n"))
+              (or (not probe) (write-beat! send! done sids ": hb\n\n"))
               (recur n bank cursor polls' idle'))))))))
 
 
@@ -387,7 +387,7 @@
       ;; starts first — so each call fills it in as it starts: its progress
       ;; token, and its eval's bank once that is minted.
       (let [display     (atom nil)
-            disconnect! (when (:stateless? ctx) (mcp/on-stream-close ctx (:id payload)))]
+            disconnect! (when (:stateless ctx) (mcp/on-stream-close ctx (:id payload)))]
         (some-> (respond-sse! exchange sids changed? display disconnect!
                   #(dispatch payload (assoc ctx :display display)))
           (mark-delivered!)))
@@ -403,7 +403,7 @@
 (defn- serve-modern!
   "A stateless-wire request (§11), its headers already checked."
   [exchange payload peer fleet]
-  (mcp/with-admission {:peer peer :stateless? true :fleet fleet} payload
+  (mcp/with-admission {:peer peer :stateless true :fleet fleet} payload
     #(answer! exchange payload % nil mcp/handle-modern)))
 
 
@@ -439,11 +439,11 @@
         ;; are stable per device (§4), the host is the identity.
         peer    (InetSocketAddress/.getHostString
                   (HttpExchange/.getRemoteAddress exchange))
-        modern? (= mcp/protocol-version (header exchange "MCP-Protocol-Version"))
+        modern  (= mcp/protocol-version (header exchange "MCP-Protocol-Version"))
         ;; Nothing but its own headers to check, and checked before it is
         ;; routed: what a malformed request is answered does not depend on
         ;; where it would have gone.
-        refusal (when modern? (modern-refusal exchange payload))]
+        refusal (when modern (modern-refusal exchange payload))]
     (cond
       refusal
       (let [[code message] refusal]
@@ -452,8 +452,8 @@
                    :id      (when (map? payload) (:id payload))
                    :error   {:code code :message message}})))
 
-      (and route (route exchange {:kind :mcp :payload payload :body body :modern? modern? :peer peer})) nil
-      modern? (serve-modern! exchange payload peer fleet)
+      (and route (route exchange {:kind :mcp :payload payload :body body :modern modern :peer peer})) nil
+      modern (serve-modern! exchange payload peer fleet)
       :else (serve-legacy! exchange payload peer fleet))))
 
 
@@ -606,7 +606,7 @@
    never a host's options. `:route` is a gateway's say over each request
    before it is served here: called as `(route exchange request)` for each
    `/mcp` POST — `request` being `{:kind :mcp, :payload parsed, :body
-   text, :modern? bool, :peer host}` — and each upload, `{:kind :upload,
+   text, :modern bool, :peer host}` — and each upload, `{:kind :upload,
    :session sid, :peer host}`, it answers truthy when it has answered the
    exchange itself, and the request is served here otherwise. `:contexts`
    are further doors, path → `(fn [exchange door])`. `:fleet` is what the

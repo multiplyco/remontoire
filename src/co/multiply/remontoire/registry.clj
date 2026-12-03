@@ -154,7 +154,7 @@
   "Punctuation (§11): release `sid`'s claims on the leg of work behind it.
    Every settled, undelivered entry it owns is marked delivered and told —
    the caller declares it has absorbed them, and the eviction shield
-   lifts. With `period?` the punctuation is a period rather than a comma:
+   lifts. With `period` the punctuation is a period rather than a comma:
    running entries are cancelled too, and marked — cancellation is the
    outcome the caller authors (§9) — though each turns evictable only when
    its cancellation actually bites, so a wedged leaf stays visible as a
@@ -172,13 +172,13 @@
    absorbed versus what was stopped. The report is the audit the caller
    would otherwise perform by sifting its conversation for what it has
    read and what might still be running."
-  [sid period? self-bank]
+  [sid period self-bank]
   (let [owned     (filterv #(= sid (:session %)) (vals (:entries @state)))
         released  (into []
                     (comp (filter #(and (nil? (:touched %)) (settled? (:task %))))
                       (map :id))
                     owned)
-        stopped   (if period?
+        stopped   (if period
                     (filterv #(and (not (settled? (:task %)))
                                 (not (identical? self-bank (:bank %))))
                       owned)

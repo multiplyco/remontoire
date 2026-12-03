@@ -362,39 +362,39 @@
         ;; transport has said so.
         answers          (atom nil)
         none             (byte-array 0)
-        send!            (fn [^bytes bytes end?]
+        send!            (fn [^bytes bytes end]
                            (when @ended (throw (IOException. "Stream closed")))
                            (let [[h] (reset-vals! head nil)
-                                 [all?] (reset-vals! answers nil)
-                                 bare? (and end? (nil? h) (zero? (alength bytes)))
-                                 _     (when end? (reset! ended true))
+                                 [all] (reset-vals! answers nil)
+                                 bare  (and end (nil? h) (zero? (alength bytes)))
+                                 _     (when end (reset! ended true))
                                  said  (part node rid
                                          (cond-> {}
                                            h (assoc "X-Head" h)
-                                           all? (assoc "X-Answers" "all")
-                                           end? (assoc "X-End" "1"))
+                                           all (assoc "X-Answers" "all")
+                                           end (assoc "X-End" "1"))
                                          bytes)]
                              (if (= 204 said)
-                               (when end? (reset! settled true))
+                               (when end (reset! settled true))
                                (do (reset! ended true)
                                  (cond
                                    ;; Its word that nobody waits any more.
                                    (#{404 499} said) (reset! settled true)
                                    ;; Said again as an end, where it is closed.
-                                   bare? nil
+                                   bare nil
                                    (compare-and-set! settled false true)
                                    (Thread/startVirtualThread #(conclude! node rid "abort")))
                                  (throw (IOException. (str "Not delivered: the gateway answered " said)))))))
         end!             (fn []
-                           (let [whole? (and (not (neg? (long @status)))
-                                          (not (some-> @owed pos?)))
-                                 bare?  (and whole? (not @ended) (nil? @head))]
-                             (if whole?
+                           (let [whole (and (not (neg? (long @status)))
+                                         (not (some-> @owed pos?)))
+                                 bare  (and whole (not @ended) (nil? @head))]
+                             (if whole
                                (when-not @ended
                                  (try (send! none true) (catch Exception _ nil)))
                                (reset! ended true))
                              (when (compare-and-set! settled false true)
-                               (conclude! node rid (if bare? "1" "abort")))
+                               (conclude! node rid (if bare "1" "abort")))
                              ;; Read to its end or not: an upload refused
                              ;; early leaves the rest unread.
                              (some-> @fetched InputStream/.close)))
@@ -735,11 +735,11 @@
       (Thread/sleep (long @beat-ms))
       (when-let [watched @stream]
         (let [attachment @attached
-              alive?     (or (nil? attachment)
+              alive      (or (nil? attachment)
                            (try (report! node attachment)
                              (catch Exception _ false)))
-              quiet?     (< (* 3 (long @beat-ms)) (- (System/currentTimeMillis) (AtomicLong/.get heard)))]
-          (when (or (not alive?) quiet?)
+              quiet      (< (* 3 (long @beat-ms)) (- (System/currentTimeMillis) (AtomicLong/.get heard)))]
+          (when (or (not alive) quiet)
             (InputStream/.close watched))))
       (recur))))
 

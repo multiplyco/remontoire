@@ -29,16 +29,16 @@
 
 
 (defn- manual-text
-  "The manual's prose for a session whose client does (`tasks?`) or does
-   not follow MCP tasks (§11). Passages that differ are written both ways
-   in `manual.md`, between `<!-- deadline -->`, `<!-- tasks -->` and
+  "The manual's prose for a session whose client does (`follows-tasks`)
+   or does not follow MCP tasks (§11). Passages that differ are written
+   both ways in `manual.md`, between `<!-- deadline -->`, `<!-- tasks -->` and
    `<!-- end -->` markers; the matching half is kept, markers dropped.
    Slurped per call, so a local edit is live at once."
-  [tasks?]
+  [follows-tasks]
   (str/replace (slurp (io/resource "co/multiply/remontoire/api/manual.md"))
     #"(?s)<!-- deadline -->\n(.*?)<!-- tasks -->\n(.*?)<!-- end -->\n"
     ;; A replacement fn's return is quoted by `replace` itself.
-    (fn [[_ deadline tasks]] (if tasks? tasks deadline))))
+    (fn [[_ deadline tasks]] (if follows-tasks tasks deadline))))
 
 
 (defn manual
@@ -203,7 +203,7 @@
    rather than at the 24 h silence expiry.
 
    Accepts:
-   - `period?`: default false, a comma — every settled, unread entry this
+   - `period`: default false, a comma — every settled, unread entry this
      session owns is released; running entries stay live concerns.
      true is a period — running entries are cancelled too, except the
      eval performing the release: punctuation ends the leg behind you,
@@ -213,8 +213,8 @@
    {:released  [Long …]  ; absorbed
     :cancelled [Long …]} ; stopped — the report is the audit"
   ([] (release! false))
-  ([period?]
-   (registry/release! (whoami) (boolean period?) (sc/ask tee/*bank* nil))))
+  ([period]
+   (registry/release! (whoami) (boolean period) (sc/ask tee/*bank* nil))))
 
 
 (defn- enter!

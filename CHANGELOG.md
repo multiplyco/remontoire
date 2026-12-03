@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1 - 2026-12-03
+
+- `init!`'s gateway option is `:gateway`. The spelling of 0.11.0, `:gateway?`, is still read, so a host written for
+  that release starts as it did. The `:opts` that `init!` and `status` return carry it as `:gateway`, whichever way
+  it was given.
+
 ## 0.11.0 - 2026-12-02
 
 What a client or a host will see differently:

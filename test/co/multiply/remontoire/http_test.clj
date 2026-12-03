@@ -713,20 +713,20 @@
 (deftest the-final-sse-response-hands-off-running-work
   ;; No heartbeat during the grace period. The first observed failure can
   ;; be the response carrying the task id, or the probe after that response.
-  (doseq [[modern? fail-probe? expected] [[true false :cancelled]
-                                          [true true :running]
-                                          [false false :running]]]
+  (doseq [[modern fail-probe expected] [[true false :cancelled]
+                                        [true true :running]
+                                        [false false :running]]]
     (let [sid   (session/mint!)
           write @#'http/write-frame!
           failed (promise)
-          req    (if modern?
+          req    (if modern
                    (streamed-eval sid)
                    (build (call-body sid "eval" {:code "(q/sleep 60000)" :await 30})
                      {:accept "text/event-stream"}))]
       (try
         (with-redefs-fn {#'mcp/task-grace 30
                          #'http/write-frame! (fn [out frame]
-                                               (if (if fail-probe?
+                                               (if (if fail-probe
                                                      (= ": end\n\n" frame)
                                                      (str/starts-with? frame "data: "))
                                                  (do (deliver failed true) false)
@@ -735,7 +735,7 @@
             (let [response (HttpClient/.send client req (HttpResponse$BodyHandlers/ofString))]
               (is (realized? failed))
               (is (= expected (:status (session-entry sid))))
-              (when fail-probe?
+              (when fail-probe
                 (is (some? (get-in (first (stream-messages response)) [:result :taskId])))
                 ;; The probe failing says the answer may not have landed, so
                 ;; its marks were withheld: the entry is still to be told.

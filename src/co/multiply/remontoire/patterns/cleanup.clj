@@ -19,7 +19,7 @@
   [acquire release f]
   (let [resource (acquire)]
     (-> (f resource)
-      (q/finally (fn [_value _error _cancelled?] (release resource))))))
+      (q/finally (fn [_value _error _cancelled] (release resource))))))
 
 
 (comment
